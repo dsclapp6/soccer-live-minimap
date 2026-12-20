@@ -23,8 +23,11 @@ from people import REFEREE, TEAM_A, TEAM_B, UNKNOWN
 HERE = Path(__file__).parent
 NET_EVERY = 5                   # run the pitch net every 5th frame; paint and motion do the rest
 EDGE = 1.0                      # metres outside the lines that still count as on the pitch
-SOLID, HIDE = 0.75, 2.0         # metres of 1-sigma error: above SOLID is low confidence, above HIDE is not shown
-BALL_SCORE = 0.39               # detector score below which a ball is more likely something else
+SOLID, HIDE = 1.0, 3.0          # metres of 1-sigma error: above SOLID is low confidence, above HIDE is not shown
+FLOOR, WIDEN = 0.4, 1.5         # real clips miss by more than the fit can know of: no pitch is exactly 105 x 68 m
+BALL_SCORE = 0.5                # detector score below which a ball is more likely something else
+JITTER_PX = 10.0                # how much that wanders from one frame to the next
+TWIN = 0.4                      # boxes that overlap more than this show the same person
 FOOT_PX = 2.0                   # how well a box bottom marks the feet (at 1920 px wide)
 COL = {TEAM_A: (60, 60, 235), TEAM_B: (235, 150, 40), REFEREE: (40, 215, 245), UNKNOWN: (170, 170, 170)}
 NAME = {TEAM_A: 'team A', TEAM_B: 'team B', REFEREE: 'referee', UNKNOWN: 'unknown'}
@@ -55,7 +58,7 @@ def look(path, limit):
         size = out['size'] = f.shape[1::-1]
         boxes, ball = detect.detect(finder, f)
         boxes = boxes[boxes[:, 4] > 0.1]
-        out['people'].append((boxes, np.array([people.kit(f, b[:4]) for b in boxes]).reshape(-1, 6)))
+        out['people'].append((boxes, np.array([people.kit(f, b[:4]) for b in boxes]).reshape(-1, 9)))
         out['ball'].append(np.c_[(ball[:, 0] + ball[:, 2]) / 2, ball[:, 3:]])
         boxes = boxes[boxes[:, 4] > 0.3, :4]
         top = calibrate.paint_image(f, boxes)
@@ -110,6 +113,12 @@ def calibrate_all(d):
     return out
 
 
+def honest(sigma):
+    """The 1-sigma error to state, from the one the fit works out. Set on six labeled clips, where 92% of positions
+    then lie within twice this."""
+    return np.hypot(FLOOR, WIDEN * sigma)
+
+
 def smooth(t, xy, fps):
     """Local straight-line fit over +/-0.3 s: foot boxes jitter, people don't."""
     out = np.empty_like(xy)
@@ -141,6 +150,12 @@ def likely_balls(cands, found, c, size):
             for q, ps, es in zip(cands, spot, edge)]
 
 
+def twins(B):
+    """Which boxes are second guesses: they overlap a better-scored box too much to be another person."""
+    I = np.array([detect.overlap(b, B) for b in B]).reshape(len(B), len(B))
+    return (I * (B[:, 4] > B[:, 4:])).max(1, initial=0) > TWIN
+
+
 def locate_people(d, shots):
     """Map feet and ball to the pitch and follow them. Returns per frame [(id, team, x, y, sigma, box)], and the ball."""
     n, size, fps = len(d['tops']), d['size'], d['fps']
@@ -149,15 +164,21 @@ def locate_people(d, shots):
     for a, b, c in shots:
         if c is None:
             continue
-        dets, kept = [], []
+        dets, kept, sigma = [], [], []
+        colors = people.same_light(np.vstack([k for _, k in d['people'][a:b]]))
+        colors = np.split(colors, np.cumsum([len(k) for _, k in d['people'][a:b]])[:-1])
         for i in range(a, b):
-            B, kits = d['people'][i]
+            B, kits = d['people'][i][0], colors[i - a]
             foot = np.c_[(B[:, 0] + B[:, 2]) / 2, B[:, 3]]
             xy = pitch.to_pitch(c['S'][i - a], c['g'], foot, size)
             cov = pitch.pitch_cov(c['S'][i - a], c['g'], c['cov'][i - a], foot, size, np.hypot(foot_px, c['misfit'][i - a]))
+            err = honest(np.sqrt(np.trace(cov, axis1=1, axis2=2)))
+            # from frame to frame the camera's error hardly changes, so following people only has to allow for the feet
+            jitter = pitch.pitch_cov(c['S'][i - a], c['g'], np.zeros((4, 4)), foot, size, JITTER_PX * size[0] / 1920)
             with np.errstate(invalid='ignore'):     # coaches, ball kids and the crowd are not on the pitch
-                ok = (foot[:, 1] < size[1] - 3) & ((xy > -EDGE) & (xy < [pitch.L + EDGE, pitch.W + EDGE])).all(1) & (np.trace(cov, axis1=1, axis2=2) < HIDE ** 2)
-            dets.append((xy[ok], cov[ok], B[ok, 4], kits[ok]))
+                ok = ~twins(B) & (foot[:, 1] < size[1] - 3) & ((xy > -EDGE) & (xy < [pitch.L + EDGE, pitch.W + EDGE])).all(1) & (err < HIDE)
+            dets.append((xy[ok], jitter[ok], B[ok, 4], kits[ok]))
+            sigma.append(err[ok])
             kept.append(B[ok, :4])
         ids, seen = people.track(dets, fps), {}
         for i, own in enumerate(ids):
@@ -170,7 +191,7 @@ def locate_people(d, shots):
             color = np.nanmedian([dets[i][3][j] for i, j in at], 0)
             if len(at) >= 0.4 * fps:
                 about[t] = dict(kit=color, n=len(at), x=np.median(xy[:, 0]), y=np.median(xy[:, 1]),
-                                sigma=np.median([np.sqrt(np.trace(dets[i][1][j])) for i, j in at]))
+                                sigma=np.median([sigma[i][j] for i, j in at]))
         team = people.assign_teams(about)
         for t, q in about.items():
             inside = min(q['x'], pitch.L - q['x'], q['y'], pitch.W - q['y'])
@@ -178,7 +199,7 @@ def locate_people(d, shots):
                 continue                            # in no team's kit and maybe not on the pitch: staff beside it
             f, xy = np.array([i for i, _ in seen[t]]), np.array([dets[i][0][j] for i, j in seen[t]])
             for (i, j), q in zip(seen[t], smooth(f.astype(float), xy, fps)):
-                rows[a + i].append((last_id + t, team[t], *q, np.sqrt(np.trace(dets[i][1][j])), kept[i][j]))
+                rows[a + i].append((last_id + t, team[t], *q, sigma[i][j], kept[i][j]))
         last_id += max(seen, default=0)
 
         def shift(i, uv):
@@ -190,7 +211,7 @@ def locate_people(d, shots):
         xy, sig = np.full((b - a, 2), np.nan), np.full(b - a, np.inf)
         for j in np.flatnonzero(ok):
             xy[j] = pitch.to_pitch(c['S'][j], c['g'], uv[j:j + 1], size)[0]
-            sig[j] = pitch.pitch_sigma(c['S'][j], c['g'], c['cov'][j], uv[j:j + 1], size, np.hypot(foot_px, c['misfit'][j]))[0]
+            sig[j] = honest(pitch.pitch_sigma(c['S'][j], c['g'], c['cov'][j], uv[j:j + 1], size, np.hypot(foot_px, c['misfit'][j]))[0])
         k = max(1, round(fps * 0.1))
         for j in np.flatnonzero(ok & (sig < HIDE)):
             lo, hi = max(0, j - k), min(b - a - 1, j + k)
@@ -245,7 +266,7 @@ def blank_panel():
     text(p, (MX + 328, y), 'Ball')
     cv2.circle(p, (MX + 386, y - 5), 5, (255, 255, 255), 1, cv2.LINE_AA)
     text(p, (MX + 398, y), 'Ball in the air: spot is off', color=DIM)
-    text(p, (MX, y + 30), f'Hollow dot: position uncertain by more than {SOLID} m. Bright area: what the camera sees.', color=DIM)
+    text(p, (MX, y + 30), f'Hollow dot: position uncertain by more than {SOLID:.0f} m. Bright area: what the camera sees.', color=DIM)
     return p
 
 
@@ -300,11 +321,11 @@ def draw(d, shots, rows, balls, path, dest, limit):
             cv2.fillPoly(lit, [on_map(view(c, i - a, size))], (255, 255, 255), cv2.LINE_AA, 4)
             lit[:MY - 18] = p[:MY - 18]; lit[MY + int(pitch.W * M) + 18:] = p[MY + int(pitch.W * M) + 18:]
             p = cv2.addWeighted(lit, 0.16, p, 0.84, 0)
-            s = pitch.pitch_sigma(c['S'][i - a], c['g'], c['cov'][i - a], np.array([[size[0] / 2, size[1] * 0.6]]), size, c['misfit'][i - a])[0]
+            s = honest(pitch.pitch_sigma(c['S'][i - a], c['g'], c['cov'][i - a], np.array([[size[0] / 2, size[1] * 0.6]]), size, c['misfit'][i - a])[0])
             if s > HIDE:
                 msg, col = 'Lost the pitch: positions hidden', BAD
             elif c['fitted'][i - a] and s < SOLID:
-                msg, col = f'Locked to the pitch lines, within about {max(2 * s, 0.1):.1f} m', GOOD
+                msg, col = f'Locked to the pitch lines, within about {2 * s:.1f} m', GOOD
             else:
                 msg, col = f'Few lines in view: following camera motion, within about {2 * s:.1f} m', WARN
         cv2.circle(p, (MX + 6, 80), 5, col, -1, cv2.LINE_AA)

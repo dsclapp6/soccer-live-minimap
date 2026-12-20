@@ -360,6 +360,17 @@ def mismatched(support, seen):
     return (seen >= 30) & (support < 0.6 * np.percentile(support, 80))
 
 
+def cut_off(poor, strain):
+    """Of the frames that match poorly, those that no unbroken run of links ties to a good one. The others are only
+    blurred: the motion from their neighbours still holds them in place."""
+    tied = ~poor
+    for i in range(len(poor) - 1):
+        tied[i + 1] |= tied[i] and strain[i] < 6
+    for i in range(len(poor) - 2, -1, -1):
+        tied[i] |= tied[i + 1] and strain[i] < 6
+    return ~tied
+
+
 def walk(S, g, lost, tops, flows, size, enough):
     """Refit lost frames in place, stepping outwards from the good ones: follow the background motion, then look for
     the paint again, so that one blurred frame can't derail the rest. Aims that match less than enough don't count."""
@@ -410,7 +421,8 @@ def chain(S, g, tops, flows, kps, size, reaches, refit=()):
             pick = good[np.unique(np.linspace(0, len(good) - 1, 16).round().astype(int))]
             g2 = fit_jointly({i: S[i] for i in pick}, g, tops, kps, size, int(reach * scale))[1]
             S = np.array([rebase(s, g, g2, size) for s in S]); g = g2
-    return S, g, cov, support, resid, seen
+    strain = np.einsum('ni,nij,nj->n', D, W, D)            # how badly each link to the next frame is broken
+    return S, g, cov, support, resid, seen, strain
 
 
 def calibrate_shot(tops, flows, kps, size):
@@ -446,13 +458,14 @@ def calibrate_shot(tops, flows, kps, size):
     for i, s in known.items():
         S[i] = s
     carry(S, g, flows, size)
-    S, g, cov, support, resid, seen = chain(S, g, tops, flows, kps, size, (12, 8, 6), refit=(1, 2))
+    S, g, cov, support, resid, seen, _ = chain(S, g, tops, flows, kps, size, (12, 8, 6), refit=(1, 2))
     lost = mismatched(support, seen)
     if lost.any() and not lost.all():
         walk(S, g, lost, tops, flows, size, 0.75 * top)
         S, g, *_ = chain(S, g, tops, flows, kps, size, (12, 8, 6))
-    S, g, cov, support, resid, seen = chain(S, g, tops, flows, kps, size, (5, 5, 5))
-    lost = mismatched(support, seen)
+    S, g, cov, support, resid, seen, strain = chain(S, g, tops, flows, kps, size, (5, 5, 5))
+    poor = mismatched(support, seen)
+    lost = cut_off(poor, strain) | poor & (support < 0.25 * np.percentile(support, 80))
     cov[lost] += np.eye(4) * 0.01                       # claim nothing there: positions 10 m and more uncertain
     fitted = (support > 0.3) & (resid < 4 * scale) & ~lost
     # typical miss between model and paint, px: a frame without paint gets the shot's median, never less than 1

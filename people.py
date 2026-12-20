@@ -12,27 +12,44 @@ TEAM_A, TEAM_B, REFEREE, UNKNOWN = range(4)
 KIT_GAP = 30.0          # two kits further apart than this (Lab units) are different kits
 KIT_NOISE = 12.0        # how much one player's measured kit color wanders
 ACCEL = 4.0             # m/s^2, how hard people change speed
+SURE, FAINT = 0.6, 0.3   # detector scores: enough to start a track, enough to continue one
 REACH = 3.0             # s, the longest gap over which two pieces of track are joined
 warnings.filterwarnings('ignore', 'Mean of empty slice|All-NaN slice')     # a kit never seen stays nan
 
 
 def kit(img, box):
-    """Median Lab color of shirt and shorts (6 numbers, brightness weighted down), without the grass showing
-    beside them. nan where too little of the kit is visible."""
+    """Typical color of shirt, shorts and the grass at the feet (9 numbers: blue, green, red of each), without the grass
+    that shows beside shirt and shorts. nan where too little of them is visible."""
     x0, y0, x1, y1 = (int(v) for v in box)
-    x0, y0 = max(0, x0), max(0, y0)
-    c = img[y0:y1, x0:x1]
-    out = np.full((2, 3), np.nan)
+    w, h = x1 - x0, y1 - y0
+    c = img[max(0, y0):y1, max(0, x0):x1]
+    out = np.full((3, 3), np.nan)
     if c.shape[0] < 12 or c.shape[1] < 5:
         return out.ravel()
-    lab = cv2.cvtColor(cv2.resize(c, (24, 48)), cv2.COLOR_BGR2LAB).astype(np.float32)
-    grass = np.median(np.r_[lab[:, :2].reshape(-1, 3), lab[:, -2:].reshape(-1, 3)], 0)
+    c = cv2.resize(c, (24, 48))
+    lab = cv2.cvtColor(c, cv2.COLOR_BGR2LAB).astype(np.float32)
+    beside = np.median(np.r_[lab[:, :2].reshape(-1, 3), lab[:, -2:].reshape(-1, 3)], 0)
     for i, (a, b) in enumerate(((8, 23), (24, 31))):
-        p = lab[a:b, 6:18].reshape(-1, 3)
-        p = p[np.linalg.norm((p - grass) * [0.4, 1, 1], axis=1) > 12]
-        if len(p) > 8:
-            out[i] = np.median(p, 0) * [0.35, 1, 1]
+        p, q = lab[a:b, 6:18].reshape(-1, 3), c[a:b, 6:18].reshape(-1, 3)
+        q = q[np.linalg.norm((p - beside) * [0.4, 1, 1], axis=1) > 12]
+        if len(q) > 8:
+            out[i] = q.mean(0)                      # stripes blend with distance, so blend them up close too
+    near = img[max(0, y0 + h // 2):y1 + h // 8, max(0, x0 - w // 2):x1 + w // 2].reshape(-1, 3).astype(np.float32)
+    near = near[(near[:, 1] > 1.1 * near[:, 0]) & (near[:, 1] > 1.04 * near[:, 2])]
+    if len(near) >= 20:
+        out[2] = np.median(near, 0)
     return out.ravel()
+
+
+def same_light(kits):
+    """Kits (N,9) of one shot as Lab colors of shirt and shorts (N,6), brightness weighted down, each as it would look
+    on the shot's typical grass: a player in the sun then matches a teammate in the shade."""
+    c = kits.reshape(-1, 3, 3)
+    light = c[:, 2, 1]                                      # green alone: grass has too little blue to compare
+    gain = np.nan_to_num(np.nanmedian(light) / np.maximum(light, 1), nan=1).clip(0.3, 3)
+    bgr = np.float32(c[:, :2] * gain[:, None, None] / 255).clip(0, 1)
+    lab = cv2.cvtColor(np.nan_to_num(bgr).reshape(-1, 1, 3), cv2.COLOR_BGR2LAB).reshape(-1, 2, 3) * [2.55 * 0.35, 1, 1]
+    return np.where(np.isnan(bgr), np.nan, lab).reshape(-1, 6)
 
 
 def track(dets, fps):
@@ -52,7 +69,7 @@ def track(dets, fps):
             t['x'] = F @ t['x']
             t['P'] = F @ t['P'] @ F.T + Q
         free = np.ones(len(xy), bool)
-        for lo, hi in ((0.5, 2), (0.0, 0.5)):
+        for lo, hi in ((SURE, 2), (FAINT, SURE)):
             D = np.flatnonzero(free & (score >= lo) & (score < hi))
             T = [t for t in live if t['last'] < i]
             if not len(D) or not T:
@@ -75,7 +92,7 @@ def track(dets, fps):
                 t['last'] = i
                 t['at'].append((i, j))
                 free[j] = False
-        for j in np.flatnonzero(free & (score >= 0.5)):
+        for j in np.flatnonzero(free & (score >= SURE)):
             live.append(dict(x=np.r_[xy[j], 0, 0], P=np.diag([*np.diag(cov[j]), 9, 9]), kit=kits[j].copy(), last=i, at=[(i, j)]))
         done += [t for t in live if i - t['last'] >= 0.6 * fps]
         live = [t for t in live if i - t['last'] < 0.6 * fps]
@@ -129,7 +146,8 @@ def assign_teams(tracks):
     if len(use) < 4:
         return out
     K = np.array([tracks[i]['kit'] for i in use])
-    w = np.minimum([tracks[i]['n'] for i in use], 100).astype(float)
+    seen = np.array([tracks[i]['n'] for i in use], float)
+    w = np.minimum(seen, 100)
     d = np.linalg.norm(K[:, None] - K[None], axis=2)
     pair = min(combinations(range(len(use)), 2), key=lambda p: (w * np.minimum(np.minimum(d[p[0]], d[p[1]]), KIT_GAP)).sum())
     C = K[list(pair)]
@@ -140,7 +158,8 @@ def assign_teams(tracks):
     if C[0][2] + C[0][5] < C[1][2] + C[1][5]:                      # team B, drawn blue, is the one in the bluer kit
         who = np.array([1, 0, 2])[who]
     out.update(zip(use, (int(k) for k in who)))
-    mid = [np.average([tracks[i]['x'] for i in use if out[i] == k] or [52.5]) for k in (0, 1)]
+    who, x = np.array([out[i] for i in use]), np.array([tracks[i]['x'] for i in use])
+    mid = [np.average(x[who == k], weights=seen[who == k]) if (who == k).any() else 52.5 for k in (0, 1)]
     for goal in (0, pitch.L):
         at_goal = [i for i in use if out[i] == REFEREE and abs(tracks[i]['x'] - goal) < 20 and abs(tracks[i]['y'] - 34) < 18]
         if at_goal:
