@@ -1,0 +1,70 @@
+# Build log: Soccer Live Minimap
+
+The story behind [Soccer Live Minimap](README.md): what I was after, how it ended up working, and what went wrong on the way.
+
+## The idea
+
+Soccer games on a console show a little map of the whole pitch, with a dot for every player. Television doesn't. I wanted to make that map from nothing but the broadcast picture.
+
+Finding the players is the easy part. The hard part is knowing *where on the grass* each pixel is, while the camera keeps turning and zooming. Get that slightly wrong and every dot slides around the map.
+
+## How it works
+
+Most programs of this kind look for known spots on the pitch, such as box corners, and solve each frame alone. The map then jitters, and it breaks whenever too few spots are visible.
+
+A main broadcast camera stands in one place. It only turns and zooms. So this program solves a whole shot at once: one camera position for the shot, plus a direction and a zoom for every frame. Three things pull on the answer:
+
+1. **White paint.** The program predicts where every pitch line should appear and looks for paint near it. This does most of the work.
+2. **A small neural network.** It looks at the white paint and guesses which part of the pitch each patch of the picture shows. It is only right to about a meter, so it is used to get started.
+3. **Movement of the background.** How the still parts of the picture shift between two frames says how the camera turned. This carries the map through moments with no line in view.
+
+![Four simulated frames: a drawn pitch seen by a simulated camera, including one zoomed in so far that no line is visible](docs/synthetic.jpg)
+
+*Simulated frames from the self-check. The bottom left one shows no line at all, and the program still has to know where it is looking.*
+
+## What went wrong
+
+### A solver that looked finished and wasn't
+
+The first solver stopped early. Its answer looked believable, but the lens distortion had never moved from its starting value. Solving the same equations exactly cut the typical miss from 3.6 to 1.3 pixels on a 60-frame test.
+
+### Error bars that were far too confident
+
+The program claimed to be right to 1 cm while its lines were visibly off the paint. Hundreds of paint points on one line share the same mistake, so they are not hundreds of separate measurements. Nearby points now count for much less, and any leftover miss is added to the stated error.
+
+### Green shirts on green grass
+
+One team wore neon green. The shirt finder threw away "grass color", and the shirts went with it. Grass is now whatever color surrounds that particular player.
+
+### The touchline that followed the advertising
+
+Two clips were good in midfield and bad along the far edge. Stripes on advertising boards and dashed lines in the coaching area look like paint, and the fit had locked on to them. Now paint only counts with grass on both sides, and the touchlines join the fit last.
+
+### A network I couldn't pass on
+
+The first version used ready-made networks whose license would have forced its terms on this whole project. I swapped the player finder for one with a permissive license. For the pitch I trained my own, and it has never seen a real match: it learned only from pitches drawn by a program, about 1.5 million numbers in a 6 MB file.
+
+### Better in training, worse on television
+
+Halfway through training, the network kept improving on drawn pitches while one real clip went from 4 m off to 18 m off. Real grass is streakier than my drawn grass, and the network took the streaks for something. Removing the grass texture before the network sees it cut the average error over six clips from 6.4 m to 1.9 m, without any more training.
+
+### A crowd full of white lines
+
+One clip put the center circle in the stands. Green and white specks side by side in the crowd passed for paint with grass around it. The program now finds the outline of the pitch first and ignores everything outside it. The typical error on that clip fell from 11 m to 0.4 m.
+
+### Sure of itself, and wrong
+
+In the demo clip, the first three seconds had every pitch line in the wrong place, while the panel said it was right to 0.6 m. One blurred frame had broken the chain, and the fit before it never recovered. Now, frames whose lines match the paint much worse than the rest of the shot are fitted again, one step at a time, starting from the good ones. If that fails too, the map says it has lost the pitch and hides the positions.
+
+### Things that look like a ball (still open)
+
+The program followed a small round object beside the far touchline for most of the demo clip, and after that the painted penalty spot. Both are now ruled out, and weak guesses are ignored. The price is that the ball is often missing from the map.
+
+## What I tried and dropped
+
+- **A domed pitch.** Real pitches are slightly higher in the middle so that rain runs off. Adding 15 cm helped a little on two clips and made a third much worse.
+- **Other pitch widths.** 67.3 m and 68.7 m were no better overall than the standard 68 m.
+
+## What it taught me
+
+A score on your own test pictures can improve while the real thing gets worse. The only way to notice was to keep a few real clips beside the drawn ones and measure both every time.

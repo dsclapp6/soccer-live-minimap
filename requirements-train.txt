@@ -1,0 +1,4 @@
+# only for train_pitchnet.py
+-r requirements.txt
+onnx==1.24.0
+torch==2.16.0
