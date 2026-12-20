@@ -44,13 +44,13 @@ A hollow dot means the position is uncertain by more than 0.75 m. Above 2 m it i
 | Simulated pitch, lines in view | The exact answer | 0.02 m typical error, camera only |
 | Simulated pitch, no line in view | The exact answer | 0.02 m typical error, camera only |
 | Simulated pitch, feet misplaced by 2 pixels | The exact answer | 0.22 m typical, 0.91 m for the worst 5% |
-| Six real broadcast clips | Positions labeled by SoccerNet | 0.22 to 0.63 m typical error per clip |
+| Six real broadcast clips | Positions labeled by SoccerNet | 0.22 to 0.64 m typical error per clip |
 | The whole program on unseen clips | | Being measured; not known yet |
 
 The six real clips were also used to develop the program, and their player boxes came from the labels, not from the detector. New footage will do worse. The labels have errors of their own too.
 
 - **The ball is the weakest part.** It is drawn only when the evidence is good: in 26% of the frames of the video above. On the labeled clips, the detector alone finds it in a little over half of the frames.
-- **It understates its error on real clips.** Only 40% to 83% of positions fall inside the range it claims, where about 90% should.
+- **It understates its error on real clips.** Only 41% to 86% of positions fall inside the range it claims, where about 90% should.
 - **Crowded spots confuse it.** When people overlap, someone can get the wrong color for a while. So can a goalkeeper, who sometimes shows up as a referee. Two similar kits, or a pitch half in deep shadow, make it worse.
 - **Close-ups get no map.** Neither do cameras that move along the touchline.
 
