@@ -94,9 +94,35 @@ Thirteen labeled clips from three matches were kept aside for one scoring at the
 | People found | 82 to 98% |
 | People given the right team | 82 to 100% |
 
-The other four got no map, because "the lines here do not fit a soccer pitch". They are four of the five clips from one match, and they show ordinary wide views with clear lines. A person would have no trouble with them. All six development clips got one, so this stayed hidden until now. I have not found the cause. A fix will need new unseen clips to prove it, since these have now been used.
+The other four got no map, because "the lines here do not fit a soccer pitch". They are four of the five clips from one match, and they show ordinary wide views with clear lines. A person would have no trouble with them. All six development clips got one, so this stayed hidden until now. The cause is the next entry.
 
 In one of the nine, the referee was never recognized as one, and people changed numbers 109 times in 15 seconds.
+
+### Artificial turf looks like paint (still open)
+
+The four refused clips were filmed in a stadium with artificial turf. Its brushed fibers show up as thin bright streaks, and the paint finder keeps thin bright things. In those clips 16 to 23% of the whole picture counted as paint. With the right camera, 80 to 90% of the drawn lines did lie on paint, but only 8 to 15% of the paint lay on a line. The program reads that as "not a soccer pitch". Often it did not even get that far, because the fit held on to a streak instead of a line. In one of the four it had found the right camera and still refused it.
+
+Taking the turf's own texture out of the picture before the fit seemed to solve it. All four clips got a map, three of them 0.28 to 0.47 m off. Short pieces of clips from that match got a right map 90 times out of 140, up from 40.
+
+Then I scored it on 14 new clips, chosen before any scoring. Eight are from that stadium.
+
+| | Before | With the texture taken out |
+|---|---|---|
+| Clips with a map | 11 of 14 | 12 of 14 |
+| One refused clip | no map | 1.1 m off, 71% inside the stated range |
+| One clip that already worked | 0.24 m off, 99.9% inside | 0.59 m off, 81% inside |
+| Another that already worked | 75% of the people found | 91% found |
+
+These distances use the player boxes from the labels. With its own detections, the program as it stands was typically 0.28 to 0.62 m off on its 11 clips. The three it refused are all from that stadium.
+
+In the first two of those clips mostly the center circle and the halfway line are in view. The camera came out 5 to 10 m too far back, and the map still claimed 0.8 m. Drawn over the picture, the arc of the penalty box misses the painted one. The cleaning also removes the faint far touchline, but putting the original paint back for the last steps changed nothing. A map that is wrong and sure of itself is worse than no map, so this is not in the program. The code is on the `turf-experiment` branch.
+
+The same test showed two more things.
+
+- **The program can already be wrong on this turf.** Four of the 140 short pieces, half a second to a second long, got a map 3 to 40 m off. All four had a weak match, so a stricter limit would have refused them.
+- **Some labels are wrong.** In one refused clip and in two of the new ones, the drawn lines lie exactly on the painted ones for seconds at a time while the labels put the players 3 to 17 m away from where they stand. The errors in these tables include that.
+
+What is left to solve is telling two cameras apart when only the center of the pitch is in view, or saying plainly that they can't be.
 
 ### Teams in a very short clip (still open)
 

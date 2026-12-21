@@ -62,7 +62,7 @@ A position uncertain by more than 1 m gets a hollow dot. Above 3 m it isn't draw
 
 The 13 unseen clips, the first 15 seconds of each, were scored once, with the finished program finding the players itself. On the nine it mapped, it found 82 to 98% of the people, and the worst 5% of positions were at least 0.5 to 2.3 m off, depending on the clip. The six development clips are an easier test: the program was adjusted on them, and their player boxes came from the labels. The labels have errors of their own too.
 
-- **It can refuse a whole match.** The four clips without a map are all from one stadium, with ordinary wide views and clear lines. A fifth clip from there worked. The cause is not found yet.
+- **Artificial turf confuses it.** Its bright streaks look like painted lines. The four clips without a map are all from one stadium with such turf, and a fifth clip from there worked. On very short clips from there, a second or less, the map can even be wrong without saying so. The [build log](BUILD_LOG.md) has the fix that failed.
 - **The ball is the weakest part.** It is drawn only when the evidence is good: in 19% of the frames of the video above. On the labeled clips, the detector alone finds it in a little over half of the frames.
 - **The error it states is on the safe side.** On the nine unseen clips it mapped, 92% or more of the positions fall inside the range it claims.
 - **Crowded spots confuse it.** When people overlap, someone can get the wrong color for a while. So can a goalkeeper, who sometimes shows up as a referee. Two similar kits, or a pitch half in deep shadow, make it worse.
