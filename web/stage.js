@@ -102,7 +102,8 @@ export class Stage {
     const e = smooth(t), R = matrix(slerp(quat(R0), quat(R1), e)), mid = [L / 2, W / 2, 0];
     const target = aim.map((v, i) => v + (mid[i] - v) * e), dist = Math.exp(Math.log(reach) + (Math.log(HIGH) - Math.log(reach)) * e);
     const F0 = Math.exp(cam.s[3]) * zoom, F = F0 * Math.exp((Math.log(room * HIGH) - Math.log(F0)) * e), eye = target.map((v, i) => v - R[2][i] * dist);
-    return { R, eye, F, cx: sw / 2, cy: (sh + (height - sh) * e) / 2 };
+    const top = Math.min(sh, size[1] * zoom);                                     // a clip shorter than the screen starts at its top
+    return { R, eye, F, cx: sw / 2, cy: (top + (height - top) * e) / 2 };
   }
 
   px(v, x, y, z = 0) {
@@ -184,7 +185,11 @@ export class Stage {
       const color = team === 2 ? "#1c2420" : teams[team] ?? "#8a948e";
       pen.beginPath(); pen.arc(p[0], p[1], r, 0, 7);
       pen.lineWidth = Math.max(1.5, r * 0.28);
-      if (sigma < SOLID) { pen.fillStyle = color; pen.fill(); pen.strokeStyle = "rgba(255,255,255,.9)"; } else pen.strokeStyle = color;
+      if (sigma < SOLID) { pen.fillStyle = color; pen.fill(); pen.strokeStyle = "rgba(255,255,255,.9)"; } else {                                                                     // a pale edge keeps an open ring visible on the grass
+        const line = pen.lineWidth;
+        pen.strokeStyle = "rgba(255,255,255,.8)"; pen.lineWidth = line * 1.9; pen.stroke();
+        pen.strokeStyle = color; pen.lineWidth = line;
+      }
       pen.stroke();
     }
     const b = frame.ball;

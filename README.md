@@ -32,6 +32,7 @@ This writes `out/corner.mp4`, and `out/corner.csv` with every position in meters
 | Use your own clip | `.venv/bin/python minimap.py your-clip.mp4` |
 | Try only the first 100 frames | add `--frames 100` |
 | Check the math on a simulated pitch | `.venv/bin/python selfcheck.py` |
+| Check that the two teams' dots look different to everyone | `node colors_check.mjs` |
 | Score it on labeled matches | `.venv/bin/python evaluate.py path/to/SNGS-116` |
 | Train the pitch network again | `pip install -r requirements-train.txt`, then `python train_pitchnet.py` |
 

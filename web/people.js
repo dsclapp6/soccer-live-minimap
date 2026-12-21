@@ -34,6 +34,16 @@ function shirt([l, a, b]) {
   return "#" + rgb.map(v => Math.round(255 * Math.min(1, Math.max(0, v > 0.0031308 ? 1.055 * v ** (1 / 2.4) - 0.055 : 12.92 * v)))).map(v => v.toString(16).padStart(2, "0")).join("");
 }
 
+/** The two kits as colors to draw on the pitch: each keeps its hue, stronger than under match lighting, and the lighter kit
+ *  is drawn clearly lighter, so the teams differ for color-blind eyes too. */
+export function dotColors(kits) {
+  const unit = 2.55 * 0.35, light = +(kits[1][0] > kits[0][0]);
+  return kits.map(([l, a, b], k) => {
+    const c = Math.hypot(a, b), more = c > 6 ? Math.max(c, k === light ? 35 : 75) / c : 0;      // a kit with next to no color stays white, grey or black
+    return shirt([(k === light ? Math.max(l / unit, 80) : Math.min(50, Math.max(l / unit, 32))) * unit, a * more, b * more]);
+  });
+}
+
 /** Typical color of shirt, shorts and the grass at the feet (9 numbers: red, green, blue of each), NaN if not visible. */
 export function kit(rgba, w, h, box) {
   const [x0, y0, x1, y1] = box.map(Math.trunc), bw = x1 - x0, bh = y1 - y0, out = new Float64Array(9).fill(NaN);
@@ -244,7 +254,7 @@ export function locatePeople(frames, c, size, fps) {
   const out = frames.map(() => ({ people: [], ball: null })), about = [];
   track(dets, fps).forEach((at, id) => { if (at.length >= 0.4 * fps) about.push({ id: id + 1, at, kit: middle(at.map(a => a[1].kit)), n: at.length, x: median(at.map(a => a[1].x)), y: median(at.map(a => a[1].y)), sigma: median(at.map(a => a[1].sigma)) }); });
   const C = assignTeams(about);
-  out.kits = C?.map(shirt);
+  out.kits = C && dotColors(C);
   for (const t of about) {
     if (t.team > 1 && t.sigma > SOLID && Math.min(t.x, L - t.x, t.y, W - t.y) < 3) continue;       // in no team's kit and maybe not on the pitch: staff
     for (const [i, d] of t.at) {                                    // a straight-line fit over +/-0.3 s: foot boxes jitter, people don't
