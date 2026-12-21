@@ -4,10 +4,11 @@ The camera starts on the left box, pans to midfield, zooms in on empty grass whe
 to the right box. The solver gets only the pictures and the player boxes: where the camera stands, where it looks and
 the lens distortion are for it to find. Then the players are followed across the pitch and their tracks checked.
 
-Before that: the pitch against the laws of the game, views that must be refused, and the whole program on two seconds of
+Before that: the pitch against the laws of the game, views that must be refused, and the whole program on
 the real demo clip, where the map is compared with positions measured by hand.
 """
 import csv
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -122,7 +123,7 @@ def check_pitch():
 
 
 # Where the paint crosses in frame 440 of demo/corner.mp4, read off the picture by hand, and where the laws put it
-CLIP, FIRST, FRAME = Path(__file__).parent / 'demo' / 'corner.mp4', 414, 440
+CLIP, FRAME = Path(__file__).parent / 'demo' / 'corner.mp4', 440
 PIXELS = [[1321, 694], [334, 412], [305, 547], [954, 426], [1105, 528], [677, 469]]
 PLACES = [[16.5, 54.16], [5.5, 24.84], [5.5, 43.16], [16.5, 26.69], [16.5, 41.31], [11, 34]]
 
@@ -131,20 +132,15 @@ FEET = [((1143, 432), 'referee'), ((1291, 505), 'team B'), ((1255, 572), 'team A
 
 
 def check_real():
-    """The whole program on the clip's last frames: people found, right places, right colors, drawn where they belong."""
+    """The whole program on the demo clip: people found, right places, right colors, drawn where they belong."""
     with tempfile.TemporaryDirectory() as tmp:
-        cut = Path(tmp) / 'selfcheck.avi'
-        out = cv2.VideoWriter(str(cut), cv2.VideoWriter_fourcc(*'MJPG'), 30, (1920, 1080))
-        frames = list(minimap.frames_of(CLIP))[FIRST:]
-        for f in frames:
-            out.write(f)
-        out.release()
-        top = calibrate.paint_image(frames[FRAME - FIRST], [])
+        cut = Path(shutil.copy(CLIP, Path(tmp) / 'selfcheck.mp4'))
+        top = calibrate.paint_image(list(minimap.frames_of(CLIP, FRAME + 1))[FRAME], [])
         assert (top[:270] > 0).mean() < 1e-4 and (top[300:] > 0).sum() > 2000, 'paint in the stands, or none on the pitch'
         subprocess.run([sys.executable, 'minimap.py', str(cut)], cwd=Path(__file__).parent, check=True, stdout=subprocess.DEVNULL)
         made = Path(__file__).parent / 'out'
-        rows = [q for q in csv.DictReader(open(made / 'selfcheck.csv')) if int(q['frame']) == FRAME - FIRST and q['who'] != 'ball']
-        frame = list(minimap.frames_of(made / 'selfcheck.mp4'))[FRAME - FIRST]
+        rows = [q for q in csv.DictReader(open(made / 'selfcheck.csv')) if int(q['frame']) == FRAME and q['who'] != 'ball']
+        frame = list(minimap.frames_of(made / 'selfcheck.mp4'))[FRAME]
         for f in made.glob('selfcheck*'):
             f.unlink()
     H, _ = cv2.findHomography(np.float64(PIXELS), np.float64(PLACES))
@@ -256,7 +252,7 @@ def main():
     rng = np.random.default_rng(5)
     rows = []
     for i in range(N):
-        B, P = boxes(i, S[i])
+        B, P, _ = boxes(i, S[i])
         if not len(B):
             continue
         foot = np.c_[(B[:, 0] + B[:, 2]) / 2, B[:, 3]]

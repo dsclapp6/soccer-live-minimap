@@ -62,13 +62,21 @@ In the demo clip, the first three seconds had every pitch line in the wrong plac
 
 That fix covered the full demo clip. Cut to its first 100 frames, the same clip still got a map 16 m off, with a green "locked" and a claim of 0.6 m. The pitch network misreads that view by tens of meters, and in a short clip there are no better frames to correct it. The fit started from the wrong place and found a wrong camera that looked plausible.
 
-The program now tries 64 places a camera could stand, follows up the eight best, and scores each on how much of its drawn lines lie on paint and how much of the paint it explains. Cameras on the pitch or at grass level are ruled out. If two clearly different cameras fit about equally well, or no frame's lines fit in the end, there is no map, and the video says so.
+The program now tries 64 places a camera could stand, follows up the twelve best, and scores each on how much of its drawn lines lie on paint and how much of the paint it explains. Cameras on the pitch or at grass level are ruled out. If two clearly different cameras fit about equally well, or no frame's lines fit in the end, there is no map, and the video says so.
 
-I cut the six labeled matches into 108 pieces of half a second to 15 seconds. 99 get a map and none is more than 2 m off, typically about 0.4 m. The other nine get no map. The demo clip's first 100 frames are refused too, and from 150 frames on it finds the right camera.
+### Good clips refused
 
-### Good clips refused (still open)
+The first version of that rule was too careful. It refused nine of 108 short pieces cut from the labeled matches, some of them eight seconds long, and even the simulated match. There were two causes.
 
-Three of those nine pieces are four to eight seconds long, enough that they should work. All three belong to matches that get a good map from the full 15 seconds. I would rather show nothing than something wrong, so the rule stays strict for now.
+Each camera was scored only on the frames it happened to fit. Two that shared no frame could not be compared, so the program called them different even when they were the same camera. Now all of them are scored on the same frames.
+
+The places to follow up were also badly chosen. They were ranked by how much of the drawn lines lay on paint, and a camera zoomed in on one line does well at that. Most of the places were behind the goals, and saving the clip again was enough to lose the right one. They are now ranked by the full score.
+
+Of the 108 pieces, half a second to 15 seconds long, 106 now get a map. The worst is 1.2 m off and the typical one about 0.4 m. The other two are the first one and two seconds of one match. The demo clip's first 100 frames are still refused, and from 150 frames on it finds the right camera.
+
+### Teams in a very short clip (still open)
+
+In the last second and a half of the demo clip only two red shirts are clearly in view. The program takes the dark clothes of the referee and others for the second team. Over the full clip the teams come out right. The self-check uses the full clip, so it does not cover this.
 
 ### Two dots for one player
 

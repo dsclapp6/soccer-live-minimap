@@ -282,17 +282,17 @@ def aim(g, kps, ids, size):
     return S, cost
 
 
-def starts(kps, tops, size, n=8):
+def starts(kps, tops, size, n=12):
     """The n likeliest camera positions, none close to another: [(g, {frame: state})]. From each place on a coarse grid
-    the landmarks aim the camera and a quick search snaps it to the paint; how well it snaps ranks the place. The
-    landmarks alone are too rough to rank them: they are often wrong by tens of meters where the view is unusual."""
+    the landmarks aim the camera and a quick search snaps it to the paint; match() then ranks the place. The landmarks
+    alone are too rough for that: they are often wrong by tens of meters where the view is unusual."""
     most = max(len(X) for X, *_ in kps.values())
     ids = [i for i in sorted(kps) if len(kps[i][0]) > 0.75 * most]              # few that agree are often all wrong
     ids = [ids[j] for j in np.unique(np.linspace(0, len(ids) - 1, 8).round().astype(int))]
     L, W, few = pitch.L, pitch.W, ids[::max(1, len(ids) // 2)][:2]
     grid = [np.array([x * L, W + d, -h, 0]) for d in (10, 23, 45, 85) for x in (0, 0.25, 0.5, 0.75, 1) for h in (7, 14, 28)]
     grid += [np.array([x, y * W, -14, 0]) for x in (-30, L + 30) for y in (0.3, 0.7)]
-    rank = lambda g: np.mean([snap(s, g, unpack(tops[i], size), size, 1, 100)[1] for i, s in aim(g, kps, few, size)[0].items()])
+    rank = lambda g: match(g, {i: snap(s, g, unpack(tops[i], size), size, 1)[0] for i, s in aim(g, kps, few, size)[0].items()}, tops, kps, size)
     place = lambda g: np.r_[g[:2] / 12 * 40 / max(30, np.hypot(g[0] - L / 2, g[1] - W / 2)), 3 * np.log(-g[2])]
     out = []
     for g in sorted(grid, key=rank, reverse=True):
@@ -408,6 +408,8 @@ def choose(tops, kps, size):
     for g, known in tries:
         try:
             g, known, top = settle(g, {i: known[i] for i in ids[::2]}, tops, kps, size)
+            rest = aim(g, kps, [i for i in ids[::2] if i not in known], size)[0]        # judge every camera on the same frames
+            known |= {i: snap(s, g, unpack(tops[i], size), size, 1)[0] for i, s in rest.items()}
         except (np.linalg.LinAlgError, ValueError, cv2.error):      # ran off to where no line is in view
             continue
         if possible(g):

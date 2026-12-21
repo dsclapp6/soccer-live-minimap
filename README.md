@@ -45,7 +45,7 @@ A hollow dot means the position is uncertain by more than 1 m. Above 3 m it isn'
 | Simulated pitch, lines in view | The exact answer | 0.02 m typical error, camera only |
 | Simulated pitch, no line in view | The exact answer | 0.02 m typical error, camera only |
 | Simulated pitch, feet misplaced by 2 pixels | The exact answer | 0.22 m typical, 0.91 m for the worst 5% |
-| Six real broadcast clips | Positions labeled by SoccerNet | 0.22 to 0.58 m typical error per clip |
+| Six real broadcast clips | Positions labeled by SoccerNet | 0.22 to 0.59 m typical error per clip |
 | The whole program on unseen clips | | Being measured; not known yet |
 
 The six real clips were also used to develop the program, and their player boxes came from the labels, not from the detector. New footage will do worse. The labels have errors of their own too.
