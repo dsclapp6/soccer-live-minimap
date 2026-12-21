@@ -20,24 +20,20 @@
 <main>
   <header>
     <h1>Every player, from above.</h1>
-    <p>Drop in a soccer clip and drag between the camera and the map.</p>
+    <p id="message" role="status">Drop in a soccer clip and drag between the camera and the map.</p>
     <div class="act">
       <label class="button main"><input type="file" id="pick" accept="video/*,.mp4,.mov,.m4v,.webm"><span>Map your clip</span></label>
-      <a class="button quiet" href="about.html">How it works</a>
+      <button type="button" id="stop" class="quiet">Cancel</button>
+      <button type="button" id="here" class="quiet" hidden>Map from here</button>
     </div>
   </header>
   <div id="view" tabindex="0" role="slider" aria-label="View, from the camera to straight above" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
     <canvas id="gl" aria-hidden="true"></canvas>
     <canvas id="ink" aria-hidden="true"></canvas>
     <video id="video" playsinline muted aria-hidden="true"></video>
-    <i class="grip" aria-hidden="true"></i>
+    <div id="slider" aria-hidden="true">Camera<i id="track"></i>Map</div>
   </div>
   <div id="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
-  <p id="note" role="status" hidden></p>
-  <div class="more">
-    <button type="button" id="stop" class="quiet">Cancel</button>
-    <button type="button" id="here" class="quiet" hidden>Map from here</button>
-  </div>
 </main>
 <footer>
   <a href="https://github.com/dsclapp6/soccer-live-minimap">GitHub</a>

@@ -2,7 +2,6 @@
 @font-face { font-family: Work; src: url(fonts/worksans.woff2) format("woff2"); font-weight: 400 600; font-display: swap; }
 :root { --green: #2e6b45; --deep: #1f4d31; --page: #eceeec; --line: #d5dad6; --ink: #18221c; --soft: #4f5c54; color-scheme: light; }
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
 html { background: var(--page); }
 body { margin: 0; color: var(--ink); font: 400 17px/1.5 Work, system-ui, sans-serif; }
 a { color: inherit; text-underline-offset: 4px; }
@@ -11,10 +10,10 @@ a { color: inherit; text-underline-offset: 4px; }
 main { height: 100vh; height: 100svh; display: grid; grid-template-rows: auto 1fr; position: relative; }
 header { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px 40px; padding: clamp(18px, 3.2vh, 36px) clamp(18px, 4vw, 56px) clamp(14px, 2.4vh, 26px); }
 h1 { font: 760 clamp(38px, 5.6vw, 88px)/0.92 Bricolage, Work, sans-serif; letter-spacing: -0.025em; margin: 0; color: var(--deep); grid-column: 1; }
-header p { margin: 0; color: var(--soft); font-size: clamp(16px, 1.3vw, 19px); grid-column: 1; }
+header p { margin: 0; font-size: clamp(16px, 1.3vw, 19px); grid-column: 1; }
 .act { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 12px; align-items: center; }
 
-.button, button { font: 600 17px/1 Work, system-ui, sans-serif; min-height: 48px; padding: 0 22px; display: inline-flex; align-items: center; border: 0; cursor: pointer; text-decoration: none; position: relative; }
+.button, button { font: 600 17px/1 Work, system-ui, sans-serif; min-height: 48px; padding: 0 22px; display: inline-flex; align-items: center; border: 0; cursor: pointer; position: relative; }
 .main { background: var(--green); color: #fff; }
 .main:hover { background: var(--deep); }
 .main input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; font-size: 0; }
@@ -27,15 +26,16 @@ header p { margin: 0; color: var(--soft); font-size: clamp(16px, 1.3vw, 19px); g
 #view[aria-disabled="true"] { cursor: default; }
 #view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #view video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.grip { position: absolute; right: 14px; top: 50%; width: 2px; height: 72px; margin-top: -36px; background: #fff; }
-#view[aria-disabled="true"] .grip { display: none; }
+#slider { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 18px; font-weight: 600; user-select: none; cursor: ew-resize; -webkit-text-stroke: 3px var(--page); paint-order: stroke fill; }
+#track { position: relative; width: min(42vw, 280px); height: 44px; }
+#track::before, #track::after { content: ""; position: absolute; top: 50%; transform: translate(-50%, -50%); background: var(--ink); outline: 2px solid var(--page); }
+#track::before { left: 50%; width: 100%; height: 2px; }
+#track::after { left: var(--tip, 0%); width: 14px; height: 14px; }
+#view[aria-disabled="true"] #slider { display: none; }
 
 #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(255, 255, 255, .5); }
 #bar i { display: block; height: 100%; background: var(--green); transform-origin: left; transform: scaleX(0); transition: transform .4s; }
-#note { position: absolute; left: clamp(18px, 4vw, 56px); bottom: clamp(22px, 5vh, 48px); max-width: min(560px, calc(100% - 36px)); margin: 0; padding: 14px 18px; background: var(--page); color: var(--ink); font-size: 18px; }
-.more { position: absolute; right: clamp(18px, 4vw, 56px); bottom: clamp(22px, 5vh, 48px); display: flex; gap: 8px; }
-.more button { background: var(--page); padding: 0 16px; text-decoration: none; }
-#stop { display: none; }
+button[hidden], #stop { display: none; }
 .busy #stop { display: inline-flex; }
 .busy #view { cursor: progress; }
 .drop #view { outline: 4px dashed var(--green); }
@@ -45,9 +45,7 @@ footer { display: flex; gap: 28px; justify-content: center; padding: 26px 18px 3
 @media (max-width: 760px) {
   header { grid-template-columns: 1fr; padding-bottom: 14px; }
   .act { grid-column: 1; grid-row: auto; margin-top: 8px; }
-  .grip { right: auto; top: auto; bottom: 14px; left: 50%; width: 64px; height: 5px; margin: 0 0 0 -32px; }
-  #note { bottom: 28px; font-size: 16px; }
-  .more { bottom: 28px; }
+  .button { padding: 0 14px; }
 }
 
 .about article { max-width: 680px; margin: 0 auto; padding: clamp(40px, 9vh, 96px) 22px 24px; }

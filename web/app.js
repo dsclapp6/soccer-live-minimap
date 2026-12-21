@@ -73,7 +73,7 @@ async function engine(cpuOnly = new URLSearchParams(location.search).has("cpu"))
   const net = new Thread();
   threads = { net, eyes: [], solver: null, gpu: false };
   try {
-    threads.gpu = (await net.ask({ job: "load", cpuOnly, sizes: FILES }, [], share => progress(0.05 * share, "Getting the networks, once."))).gpu;
+    threads.gpu = (await net.ask({ job: "load", cpuOnly, sizes: FILES }, [], share => progress(0.05 * share, "Loading the networks."))).gpu;
   } catch (e) {
     quit();
     if (cpuOnly || e.message === "stopped") throw e;
@@ -87,7 +87,10 @@ function quit() { if (threads) for (const t of [threads.net, threads.solver, ...
 
 // ---------- making the map ----------
 
-const say = text => { $("note").textContent = text ?? ""; $("note").hidden = !text; };
+const message = $("message"), intro = message.textContent;
+function say(text = intro) {
+  if (message.textContent !== text) message.textContent = text;
+}
 function progress(share, text) {
   $("bar").hidden = false;
   $("bar").firstElementChild.style.transform = `scaleX(${share})`;
@@ -99,6 +102,7 @@ const left = s => s > 90 ? `about ${Math.round(s / 60)} minutes left` : s > 8 ? 
 async function run(start, seconds) {
   const mine = job = { stop: false };
   video.pause(); result = null; setTip(0, false);
+  $("here").hidden = true;
   document.body.classList.add("busy");
   try {
     progress(0, "Getting ready.");
@@ -146,7 +150,9 @@ async function run(start, seconds) {
     show(r, crowd);
   } catch (e) {
     if (mine.stop || e.message === "stopped") return;
-    say(e.message === "unreadable" ? "This browser can't read every frame. Try an MP4." : e.message === "short" ? "That part is too short. Start earlier." : "Something went wrong. Reload the page to try again.");
+    mine.stop = true;
+    if (e.message === "unreadable") return unreadable();
+    say(e.message === "short" ? "That part is too short. Start earlier in the clip." : "The mapping broke off. Reload the page to try again.");
   } finally {
     if (job === mine) { job = null; document.body.classList.remove("busy"); $("bar").hidden = true; $("here").hidden = !src; }
   }
@@ -157,7 +163,7 @@ function show(r, crowd) {
   result = r;
   const good = r.shots.filter(s => s.S).reduce((n, s) => n + s.b - s.a, 0);
   const why = r.shots.find(s => !s.S)?.why;
-  say(good ? null : crowd < 3 || why === NO_PITCH ? "Film from higher up, with more of the pitch in view." : why === UNCLEAR ? "Film a moment with a penalty box or the center circle in view." : "Film a stretch with more of the pitch lines in view.");
+  say(good ? "Drag to move between the camera and the map." : crowd < 3 || why === NO_PITCH ? "Film from higher up, with more of the pitch in view." : why === UNCLEAR ? "Film a moment with a penalty box or the center circle in view." : "Film a stretch with more of the pitch lines in view.");
   video.currentTime = r.start; video.loop = false;
   video.play().catch(() => {});
   if (good) setTip(1, true);
@@ -189,15 +195,18 @@ function draw() {
 /** Blend between the camera's view (0) and the map from above (1). Moves there smoothly unless told to jump. */
 function setTip(to, glide) {
   aim = glide && !still ? { from: tip, to, at: performance.now() } : null;
-  if (!aim) tip = to;
-  $("view").setAttribute("aria-valuenow", Math.round(100 * tip));
+  if (!aim) move(to);
+}
+function move(value) {
+  tip = value;
+  track.style.setProperty("--tip", 100 * tip + "%");
+  view.setAttribute("aria-valuenow", Math.round(100 * tip));
 }
 function frame(now) {
   if (aim) {
     const k = Math.min(1, (now - aim.at) / 2400);
-    tip = aim.from + (aim.to - aim.from) * k;
+    move(aim.from + (aim.to - aim.from) * k);
     if (k === 1) aim = null;
-    $("view").setAttribute("aria-valuenow", Math.round(100 * tip));
   }
   draw();
   requestAnimationFrame(frame);
@@ -206,22 +215,30 @@ if ("requestVideoFrameCallback" in video) { const seen = () => { fresh = true; v
 else video.addEventListener("timeupdate", () => { fresh = true; });
 requestAnimationFrame(t => { fresh = true; frame(t); });
 
-// dragging up tips the view over; arrow keys do the same
-const view = $("view");
+const view = $("view"), track = $("track");
+let autoTip;
 view.addEventListener("pointerdown", e => {
-  if (job) return;
-  held = { y: e.clientY, x: e.clientX, from: tip }; aim = null; view.setPointerCapture(e.pointerId);
+  if (job || !e.isPrimary) return;
+  clearTimeout(autoTip);
+  const line = $("slider").contains(e.target) ? track.getBoundingClientRect() : null;
+  held = { y: e.clientY, x: e.clientX, from: tip, line }; aim = null; view.setPointerCapture(e.pointerId);
+  if (line && Math.abs(e.clientX - line.left - tip * line.width) > 12) {
+    held.from = Math.min(1, Math.max(0, (e.clientX - line.left) / line.width));
+    move(held.from);
+  }
 });
 view.addEventListener("pointermove", e => {
-  if (!held) return;
-  const tall = innerHeight > innerWidth, d = tall ? (e.clientX - held.x) / innerWidth : (held.y - e.clientY) / innerHeight;
-  setTip(Math.min(1, Math.max(0, held.from + 1.6 * d)), false);
+  if (!held || !e.isPrimary) return;
+  const dx = e.clientX - held.x;
+  const d = held.line ? dx / held.line.width : 1.6 * (innerHeight > innerWidth ? dx / innerWidth : (held.y - e.clientY) / innerHeight);
+  setTip(Math.min(1, Math.max(0, held.from + d)), false);
 });
 const drop = () => { if (held && !aim) setTip(tip > 0.5 ? 1 : 0, true); held = null; };
 view.addEventListener("pointerup", drop); view.addEventListener("pointercancel", drop);
 view.addEventListener("keydown", e => {
   const d = { ArrowUp: 0.1, ArrowRight: 0.1, ArrowDown: -0.1, ArrowLeft: -0.1, PageUp: 1, PageDown: -1, Home: -1, End: 1 }[e.key];
   if (d === undefined) { if (e.key === " ") { e.preventDefault(); video.paused ? video.play() : video.pause(); } return; }
+  clearTimeout(autoTip);
   e.preventDefault(); setTip(Math.min(1, Math.max(0, tip + d)), false);
 });
 
@@ -232,13 +249,13 @@ async function take(file) {
   stop();
   if (src) URL.revokeObjectURL(src.url);
   result = null; src = null; setTip(0, false); say("Opening the clip.");
-  video.removeAttribute("poster"); $("view").style.backgroundImage = "none";
+  $("here").hidden = true; view.style.backgroundImage = "none";
   const url = URL.createObjectURL(file), mine = ++picks;
   let clip = null;
   try { clip = await open(url); } catch { /* said below */ }
   if (mine !== picks) return URL.revokeObjectURL(url);                // another file was chosen while this one opened
   src = clip;
-  if (!src) { URL.revokeObjectURL(url); return say("This browser can't read that file. Try an MP4."); }
+  if (!src) { URL.revokeObjectURL(url); return unreadable(); }
   run(0, phone ? 5 : 10);
 }
 function stop() { if (!job) return; job.stop = true; job = null; quit(); document.body.classList.remove("busy"); $("bar").hidden = true; }
@@ -247,18 +264,29 @@ $("pick").onchange = e => { take(e.target.files[0]); e.target.value = ""; };
 addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("drop"); });
 addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("drop"); });
 addEventListener("drop", e => { e.preventDefault(); document.body.classList.remove("drop"); take(e.dataTransfer.files[0]); });
-$("stop").onclick = () => { stop(); say(null); $("here").hidden = !src; video.play().catch(() => {}); };
+$("stop").onclick = () => { stop(); say(); $("here").hidden = !src; video.play().catch(() => {}); };
 $("here").onclick = () => { if (src && !job) run(video.currentTime, phone ? 5 : 10); };
 
 // ---------- the sample ----------
 
-(async () => {
+function unreadable() {
+  if (src) URL.revokeObjectURL(src.url);
+  src = null;
+  view.style.backgroundImage = "";
+  say("This browser can't read that file. Try an MP4.");
+  sample();
+}
+
+async function sample() {
+  const mine = picks;
   try {
     const r = await (await fetch("sample/result.json")).json();
-    if (src || job) return;
+    if (mine !== picks) return;
     video.loop = true; video.src = "sample/corner.mp4";
     await video.play().catch(() => {});
+    if (mine !== picks) return;
     result = r;
-    if (still) setTip(1, false); else setTimeout(() => { if (result === r && !held) setTip(1, true); }, 2600);
-  } catch { say("The sample didn't load. Your own clip still works."); }
-})();
+    if (still) setTip(1, false); else autoTip = setTimeout(() => { if (result === r && !held) setTip(1, true); }, 2600);
+  } catch { if (mine === picks) say("The sample didn't load. Choose your own clip."); }
+}
+sample();

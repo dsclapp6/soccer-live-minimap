@@ -97,11 +97,12 @@ export class Stage {
     const zoom = sw / sh > 1.1 ? cover : Math.max(fit, cover * 0.55);           // full screen, but upright phones keep most of a wide clip
     const reach = Math.min(160, -g[2] / Math.max(f0[2], 0.03)), aim = [0, 1, 2].map(i => g[i] + f0[i] * reach);
     const tall = sh > sw * 1.15, R1 = tall ? [[0, -1, 0], [1, 0, 0], [0, 0, 1]] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-    const room = tall ? Math.min(sw * 0.9 / (W + 2 * EDGE), sh * 0.8 / (L + 2 * EDGE)) : Math.min(sw * 0.92 / (L + 2 * EDGE), sh * 0.8 / (W + 2 * EDGE));
+    const scale = sw / innerWidth, height = Math.max(1, sh - 44 * scale), margin = Math.min(8 * scale, height / 4);
+    const room = Math.min((sw - 2 * margin) / ((tall ? W : L) + 2 * EDGE), (height - 2 * margin) / ((tall ? L : W) + 2 * EDGE));
     const e = smooth(t), R = matrix(slerp(quat(R0), quat(R1), e)), mid = [L / 2, W / 2, 0];
     const target = aim.map((v, i) => v + (mid[i] - v) * e), dist = Math.exp(Math.log(reach) + (Math.log(HIGH) - Math.log(reach)) * e);
     const F0 = Math.exp(cam.s[3]) * zoom, F = F0 * Math.exp((Math.log(room * HIGH) - Math.log(F0)) * e), eye = target.map((v, i) => v - R[2][i] * dist);
-    return { R, eye, F, cx: sw / 2, cy: sh / 2 + (tall ? 0 : sh * 0.03 * e) };
+    return { R, eye, F, cx: sw / 2, cy: (sh + (height - sh) * e) / 2 };
   }
 
   px(v, x, y, z = 0) {
