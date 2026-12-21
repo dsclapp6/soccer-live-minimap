@@ -43,7 +43,7 @@ async function rhythm(from) {
   video.pause(); video.playbackRate = 1;
   const gaps = t.slice(1).map((v, i) => v - t[i]).filter(g => g > 0.004).sort((a, b) => a - b), gap = gaps[gaps.length >> 2];      // a slow device skips some
   const fps = gap ? [24, 25, 30, 48, 50, 60, 1 / gap].find(f => Math.abs(1 / f - gap) < 0.0009 || f === 1 / gap) : 25;
-  return { fps: Math.min(120, Math.max(5, fps)), phase: t[0] ?? 0 };
+  return { fps: fps < 20 ? 25 : Math.min(120, fps), phase: t[0] ?? 0 };      // under 20 means the browser skipped frames, not a slow video
 }
 
 const sheet = document.createElement("canvas"), pen = sheet.getContext("2d");
