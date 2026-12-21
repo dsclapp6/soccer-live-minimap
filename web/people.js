@@ -177,7 +177,7 @@ export function assignTeams(tracks) {
     for (const t of use) { const e = C.map(c => far(t.kit, c)); t.team = Math.min(...e) > KIT_GAP ? REFEREE : +(e[1] < e[0]); }
     C = C.map((c, k) => { const own = use.flatMap((t, i) => t.team === k ? [i] : []), n = own.reduce((s, i) => s + w[i], 0); return n ? c.map((_, j) => own.reduce((s, i) => s + w[i] * use[i].kit[j], 0) / n) : c; });
   }
-  if (C[0][2] + C[0][5] < C[1][2] + C[1][5]) for (const t of use) if (t.team < 2) t.team = 1 - t.team;   // team B, drawn blue, wears the bluer kit
+  if (C[0][2] + C[0][5] < C[1][2] + C[1][5]) { C.reverse(); for (const t of use) if (t.team < 2) t.team = 1 - t.team; }   // team B wears the bluer kit
   const mid = [0, 1].map(k => { const own = use.filter(t => t.team === k), n = own.reduce((s, t) => s + t.n, 0); return n ? own.reduce((s, t) => s + t.n * t.x, 0) / n : 52.5; });
   for (const goal of [0, L]) {
     const at = use.filter(t => t.team === REFEREE && Math.abs(t.x - goal) < 20 && Math.abs(t.y - 34) < 18);

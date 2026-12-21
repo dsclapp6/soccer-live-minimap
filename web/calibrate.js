@@ -193,6 +193,7 @@ function fitTogether(res, g, S, ng, soft, rounds) {
   return { g, S, cost: now };
 }
 
+const spread = (ids, n) => [...new Set(Array.from({ length: Math.min(n, ids.length) }, (_, i, m = Math.min(n, ids.length)) => ids[Math.round(m > 1 ? i * (ids.length - 1) / (m - 1) : 0)]))];
 const stats = (a, k) => { let m = 0, v = 0; const n = a.length / 2; for (let i = k; i < a.length; i += 2) m += a[i] / n; for (let i = k; i < a.length; i += 2) v += (a[i] - m) ** 2 / n; return [m, Math.sqrt(v)]; };
 
 /** Camera at C aimed so the landmarks land roughly right. */
@@ -464,6 +465,8 @@ export async function calibrateShot(tops, flows, kps, size, tell = async () => {
   const lost = bad.map((b, i) => cut[i] || b && support[i] < low), usual = median(miss.filter((_, i) => support[i] > 0.3));
   if (!possible(c.g)) return { why: NO_FIT };
   lost.forEach((l, i) => { if (l) for (let a = 0; a < 16; a += 5) c.cov[i][a] += 0.01; });            // claim nothing there
-  return { g: c.g, S: c.S, cov: c.cov, support, fitted: support.map((s, i) => s > 0.3 && miss[i] < 4 * scale && !lost[i]),
+  const fitted = support.map((s, i) => s > 0.3 && miss[i] < 4 * scale && !lost[i]);
+  if (!fitted.includes(true)) return { why: NO_FIT };
+  return { g: c.g, S: c.S, cov: c.cov, support, fitted,
     misfit: support.map((s, i) => Math.max(1, s > 0.3 ? miss[i] : Number.isNaN(usual) ? 10 : usual)) };
 }
