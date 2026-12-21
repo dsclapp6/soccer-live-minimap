@@ -46,12 +46,13 @@ A hollow dot means the position is uncertain by more than 1 m. Above 3 m it isn'
 | Simulated pitch, no line in view | The exact answer | 0.02 m typical error, camera only |
 | Simulated pitch, feet misplaced by 2 pixels | The exact answer | 0.22 m typical, 0.91 m for the worst 5% |
 | Six real broadcast clips | Positions labeled by SoccerNet | 0.22 to 0.59 m typical error per clip |
-| The whole program on unseen clips | | Being measured; not known yet |
+| The whole program on 13 unseen broadcast clips | Positions labeled by SoccerNet | Nine mapped, 0.22 to 0.48 m typical error per clip; four got no map |
 
-The six real clips were also used to develop the program, and their player boxes came from the labels, not from the detector. New footage will do worse. The labels have errors of their own too.
+The six clips were also used to develop the program, and their player boxes came from the labels. The 13 unseen clips, the first 15 seconds of each, were scored once, with the finished program finding the players itself. On the nine it mapped, it found 82 to 98% of the people, and the worst 5% of positions were at least 0.5 to 2.3 m off, depending on the clip. The labels have errors of their own too.
 
+- **It can refuse a whole match.** The four clips without a map are all from one stadium, with ordinary wide views and clear lines. A fifth clip from there worked. The cause is not found yet.
 - **The ball is the weakest part.** It is drawn only when the evidence is good: in 19% of the frames of the video above. On the labeled clips, the detector alone finds it in a little over half of the frames.
-- **The error it states is on the safe side.** On the six labeled clips, 96% or more of the positions fall inside the range it claims. That range was set on those same clips.
+- **The error it states is on the safe side.** On the nine unseen clips it mapped, 92% or more of the positions fall inside the range it claims.
 - **Crowded spots confuse it.** When people overlap, someone can get the wrong color for a while. So can a goalkeeper, who sometimes shows up as a referee. Two similar kits, or a pitch half in deep shadow, make it worse.
 - **Close-ups get no map.** Neither do cameras that move along the touchline.
 - **It assumes a 105 by 68 m pitch.** Many grounds are a meter or two off that. A pitch of 100 by 64 m shifts positions by up to about 2 m, so unless you give the size with `--pitch`, the stated error includes 0.6 m for it.

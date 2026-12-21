@@ -82,6 +82,22 @@ The places to follow up were also badly chosen. They were ranked by how much of 
 
 Of the 108 pieces, half a second to 15 seconds long, 106 now get a map. The worst is 1.2 m off and the typical one about 0.4 m. The other two are the first one and two seconds of one match. The demo clip is harder. Cut into 73 pieces of half a second to seven seconds, 38 get no map, among them the first 100 frames. The other 35 get the right camera. Short clips of a view like that will often come back empty.
 
+### A whole match refused (still open)
+
+Thirteen labeled clips from three matches were kept aside for one scoring at the end. During development I had seen how often lines were fitted on some of them, but not how accurate the map was. Nothing was changed after the scoring.
+
+| | Nine clips with a map |
+|---|---|
+| Typical error, per clip | 0.22 to 0.48 m |
+| Error of the worst 5%, per clip | 0.5 to 2.3 m |
+| Positions inside the stated range | 92 to 99.9% |
+| People found | 82 to 98% |
+| People given the right team | 82 to 100% |
+
+The other four got no map, because "the lines here do not fit a soccer pitch". They are four of the five clips from one match, and they show ordinary wide views with clear lines. A person would have no trouble with them. All six development clips got one, so this stayed hidden until now. I have not found the cause. A fix will need new unseen clips to prove it, since these have now been used.
+
+In one of the nine, the referee was never recognized as one, and people changed numbers 109 times in 15 seconds.
+
 ### Teams in a very short clip (still open)
 
 In the last second and a half of the demo clip only two red shirts are clearly in view. The program takes the dark clothes of the referee and others for the second team. Over the full clip the teams come out right. The self-check uses the full clip, so it does not cover this.
