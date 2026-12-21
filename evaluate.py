@@ -1,18 +1,25 @@
 """Score the minimap against hand-labeled broadcast clips (SoccerNet Game State Reconstruction, labels by SoccerNet).
 
-    python evaluate.py path/to/SNGS-116 path/to/SNGS-120 ...
+    python evaluate.py path/to/SNGS-116 path/to/SNGS-120 ...             the whole program
+    python evaluate.py --boxes path/to/SNGS-116 ...                      the camera alone: people as labeled, not as detected
+    python evaluate.py --pieces path/to/SNGS-116 ...                     the clips cut to many short lengths
 
 The clips are for testing only: nothing here was trained on them, and they are not part of this repository.
 """
+import argparse
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 import detect
+import minimap
+import pitch
 from people import REFEREE, TEAM_A, TEAM_B
+
+
+FRAMES = 375           # the first 15 seconds of each clip
 
 
 def truth(folder):
@@ -33,7 +40,7 @@ def truth(folder):
             f['other'].append(box)
         else:
             f['people'].append((a['track_id'], role, a['attributes']['team'], box, xy))
-    return out
+    return out[:FRAMES]
 
 
 def score(gt, rows, balls):
@@ -53,8 +60,8 @@ def score(gt, rows, balls):
         known = np.array([p[3] for p in g['people']] + g['other']).reshape(-1, 4)
         extra += sum(not (detect.overlap(q[5], known) > 0.3).any() for q in r)
     found, total = len(match), sum(len(r) for r in rows)
-    err = np.array([m[5] for m in match])
-    err = err[np.isfinite(err)]
+    err, said = np.array([m[5:7] for m in match]).reshape(-1, 2).T
+    said, err = said[np.isfinite(err)], err[np.isfinite(err)]
     # identity F1: the best one-to-one pairing of true and tracked people over the clip
     G, P = ({v: k for k, v in enumerate(sorted({m[i] for m in match}))} for i in (0, 1))
     M = np.zeros((len(G), len(P)))
@@ -71,21 +78,77 @@ def score(gt, rows, balls):
     seen = [(g['ball'], b) for g, b in zip(gt, balls) if g['ball'] is not None]
     hit = sum(b is not None and np.hypot((g[0] + g[2]) / 2 - b[4], (g[1] + g[3]) / 2 - b[5]) < 20 for g, b in seen)
     return dict(people_found=found / max(real, 1), false_people=extra / max(total, 1), error_median=np.median(err) if len(err) else np.nan,
-                error_95=np.percentile(err, 95) if len(err) else np.nan, identity=2 * same / max(real + total, 1), switches=switches,
+                error_95=np.percentile(err, 95) if len(err) else np.nan, inside=np.mean(err < 2 * said) if len(err) else np.nan, identity=2 * same / max(real + total, 1), switches=switches,
                 team=max(ab['left', TEAM_A] + ab['right', TEAM_B], ab['left', TEAM_B] + ab['right', TEAM_A]) / max(players, 1),
                 referee=np.mean(refs) if refs else np.nan, ball_found=hit / max(len(seen), 1),
                 ball_wrong=sum(b is not None for _, b in seen) / max(len(seen), 1) - hit / max(len(seen), 1))
 
 
-def main(folders):
-    import minimap
-    S = []
+def labeled_feet(gt, d, shots):
+    """The camera fit by itself: where the labeled feet land on the map. Errors and stated errors, in meters."""
+    err, said = [], []
+    for a, b, c, _ in shots:
+        for i in range(a, b) if c else ():
+            P = [(p[3], p[4]) for p in gt[i]['people'] if np.isfinite(p[4][0]) and p[3][3] < d['size'][1] - 3]
+            if P:
+                foot = np.array([((q[0] + q[2]) / 2, q[3]) for q, _ in P])
+                xy, s = minimap.place(c, i - a, foot, d['size'])
+                ok = s < minimap.HIDE
+                err += list(np.linalg.norm(xy - [p for _, p in P], axis=1)[ok]); said += list(s[ok])
+    return np.array(err), np.array(said)
+
+
+LENGTHS = {12: 4, 25: 4, 50: 4, 100: 3, 200: 2, 375: 1}         # frames in a piece: how many to cut from each clip
+
+
+def piece(d, a, b):
+    """Frames a to b of a first pass, as if the video had been cut there."""
+    return dict(d, people=d['people'][a:b], ball=d['ball'][a:b], tops=d['tops'][a:b], flows=d['flows'][a:b - 1], cut=d['cut'][a:b - 1],
+                kps={i - a: k for i, k in d['kps'].items() if a <= i < b})
+
+
+def pieces(folders):
+    """Does a short clip get a right map or none? A wrong map is one that is typically more than 2 m off."""
+    got = {n: [] for n in LENGTHS}
     for f in folders:
-        d = minimap.first_pass(Path(f) / 'img1' / '%06d.jpg', None, Path(f).name)
-        S.append(score(truth(f), *minimap.locate_people(d, minimap.calibrate_all(d))))
-        print(Path(f).name, '  '.join(f'{k} {v:.3g}' for k, v in S[-1].items()), flush=True)
-    print('mean ', '  '.join(f'{k} {np.nanmean([s[k] for s in S]):.3g}' for k in S[0]))
+        d, gt = first_pass(f), truth(f)
+        for n, k in LENGTHS.items():
+            for a in np.linspace(0, len(gt) - n, k).astype(int):
+                cut = piece(d, a, a + n)
+                shots = minimap.calibrate_all(cut)
+                e, _ = labeled_feet(gt[a:a + n], cut, shots)
+                got[n].append(np.median(e) if len(e) else np.nan)
+                print(f"{Path(f).name} frames {a}-{a + n - 1}: {'no map' if np.isnan(got[n][-1]) else f'{got[n][-1]:.2f} m off'}", flush=True)
+    for n, e in got.items():
+        e = np.array(e)
+        on = e[np.isfinite(e)]
+        print(f'{n} frames: {len(on)} of {len(e)} pieces got a map, {(on > 2).sum()} of them a wrong one' + (f', typically {np.median(on):.2f} m off, worst {on.max():.2f} m' if len(on) else ''))
+
+
+def first_pass(folder):
+    return minimap.first_pass(Path(folder) / 'img1' / '%06d.jpg', FRAMES, Path(folder).name)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('clips', nargs='+')
+    ap.add_argument('--boxes', action='store_true')
+    ap.add_argument('--pieces', action='store_true')
+    a = ap.parse_args()
+    if a.pieces:
+        return pieces(a.clips)
+    S = []
+    for f in a.clips:
+        d = first_pass(f)
+        shots = minimap.calibrate_all(d)
+        if a.boxes:
+            e, said = labeled_feet(truth(f), d, shots)
+            S.append(dict(error_median=np.median(e), error_95=np.percentile(e, 95), inside=np.mean(e < 2 * said)) if len(e) else {})
+        else:
+            S.append(score(truth(f), *minimap.locate_people(d, shots)))
+        print(Path(f).name, '  '.join(f'{k} {v:.3g}' for k, v in S[-1].items()) or 'no map', flush=True)
+    print('mean ', '  '.join(f'{k} {np.nanmean([s.get(k, np.nan) for s in S]):.3g}' for k in next((s for s in S if s), {})))
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:] or sys.exit(__doc__))
+    main()

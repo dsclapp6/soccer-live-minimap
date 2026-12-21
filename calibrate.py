@@ -12,13 +12,14 @@ from scipy.optimize import least_squares
 
 import pitch
 
-LX, LT, LID = pitch.lines()
 TOUCH = (0, 1)                                  # line numbers of the far and near touchline
 PAINT_PX, FLOW_PX = 1.0, 0.7
 CORR = 150.0                                    # px of line counted as ONE independent measurement
 DRIFT = np.array([1.5e-4, 1.5e-4, 1e-4, 4e-4])  # per-frame error of the motion link that averaging can't remove
 LOST = np.array([0.05, 0.02, 0.01, 0.1])        # same, when tracking between two frames failed
 ROLL = np.radians(1.5)                          # broadcast cameras are levelled
+NO_PITCH, NO_FIT, UNCLEAR = 'Not enough of the pitch in view', 'The lines here do not fit a soccer pitch', 'More than one camera position fits this view'
+LEAST, MARGIN, APART = 0.03, 0.5, 3.0           # see choose(); set with evaluate.py --pieces on the development clips
 
 
 def grass_mask(img):
@@ -141,9 +142,9 @@ def step_motion(s, g, pq, size):
 def find_paint(s, g, top, size, reach, drop=()):
     """Match model lines to paint. Returns model points, image normals, signed offsets (px; nan = no paint
     seen there), weights, and line numbers."""
-    uv, z = pitch.project(s, g, LX, size)
-    uv2, _ = pitch.project(s, g, LX + 0.05 * LT, size)
-    ok = ~np.isin(LID, drop) & (z > 1) & (uv > 8).all(1) & (uv < np.array(size) - 9).all(1)
+    uv, z = pitch.project(s, g, pitch.LX, size)
+    uv2, _ = pitch.project(s, g, pitch.LX + 0.05 * pitch.LT, size)
+    ok = ~np.isin(pitch.LID, drop) & (z > 1) & (uv > 8).all(1) & (uv < np.array(size) - 9).all(1)
     idx = np.flatnonzero(ok)
     if not len(idx):
         return (np.zeros((0, 2)), np.zeros((0, 2)), np.zeros(0), np.zeros(0), np.zeros(0, int))
@@ -161,7 +162,7 @@ def find_paint(s, g, top, size, reach, drop=()):
     win = np.abs(o[None] - o[k][:, None]) <= 3                  # centroid of the stripe around the peak
     m = prof * win * (prof > 0.4 * prof[rows, k][:, None])
     off = np.where(prof[rows, k] > 10, (m * o).sum(1) / np.maximum(m.sum(1), 1e-9), np.nan)
-    return LX[idx], n, off, np.full(len(idx), 10 / CORR), LID[idx]
+    return pitch.LX[idx], n, off, np.full(len(idx), 10 / CORR), pitch.LID[idx]
 
 
 def paint_terms(s, g, top, size, reach):
@@ -221,9 +222,6 @@ def solve_chain(A, b, D, W):
     return np.einsum('nij,nj->ni', cov, b + bf + bb), cov
 
 
-STARTS = [(52.5, 68 + d, -h) for d in (15, 40, 80) for h in (8, 16, 30)] + [(x, y, -14) for x in (-30, 135) for y in (36, 75)]
-
-
 def first_guess(C, X, uv, size):
     """Camera at C aimed so the landmarks land roughly right."""
     d = np.r_[X.mean(0), 0] - C
@@ -238,7 +236,7 @@ def first_guess(C, X, uv, size):
 def g_prior(g):
     """Broadcast cameras stand 3-60 m up, within ~150 m, and have little distortion. Weak, but a flat telephoto
     view cannot separate distance from zoom by itself."""
-    return np.array([np.log(max(-g[2], 0.1) / 15) / 0.7, np.log(np.hypot(g[0] - 52.5, g[1] - 34) / 80) / 0.5, g[3] / 0.05])
+    return np.array([np.log(max(-g[2], 0.1) / 15) / 0.7, np.log(np.hypot(g[0] - pitch.L / 2, g[1] - pitch.W / 2) / 80) / 0.5, g[3] / 0.05])
 
 
 def blocks(per_frame, prior, roll, cols):
@@ -266,30 +264,41 @@ def joint_jac(res, ng):
     return jac
 
 
-def locate(kps, size):
-    """Find the camera position from landmarks in several frames. Returns g, {frame: state} or None."""
-    if not kps:
-        return None
-    ids = sorted(kps)
-    ids = [ids[j] for j in np.unique(np.linspace(0, len(ids) - 1, 14).round().astype(int))]
+def possible(g):
+    """Can a camera stand there? Not on the pitch, not at grass level, not in the clouds; behind the near touchline or
+    behind a goal (the pitch looks the same from the far side, so that case never comes up)."""
+    x, y, up = g[0], g[1], -g[2]
+    return 2.5 < up < 80 and (y > pitch.W + 1 or y > -20 and not -1 < x < pitch.L + 1)
 
-    def res(x, ids, cols=False):
-        g = np.r_[x[:3], 0.0]
-        r = [((pitch.project(x[3 + 4 * j:7 + 4 * j], g, kps[i][0], size)[0] - kps[i][1]) / kps[i][2][:, None]).ravel() for j, i in enumerate(ids)]
-        return blocks(r, g_prior(g), x[5::4] / ROLL, cols)
 
-    def fit(C, ids, n):
-        x0 = np.concatenate([C] + [first_guess(np.asarray(C, float), *kps[i][:2], size) for i in ids])
-        return least_squares(res, x0, jac=joint_jac(res, 3), args=(ids,), loss='cauchy', max_nfev=n, x_scale=np.r_[[10] * 3, [0.05] * (4 * len(ids))])
+def aim(g, kps, ids, size):
+    """States that fit the landmarks of frames ids best if the camera stands at g, and how badly they still miss."""
+    S, cost = {}, 0
+    for i in ids:
+        X, uv, px = kps[i]
+        miss = lambda s: np.r_[((pitch.project(s, g, X, size)[0] - uv) / px[:, None]).ravel(), s[2] / ROLL]
+        fit = least_squares(miss, first_guess(g[:3], X, uv, size), loss='cauchy', max_nfev=15, x_scale=[0.05] * 4)
+        S[i], cost = fit.x, cost + fit.cost
+    return S, cost
 
-    few = ids[::max(1, len(ids) // 4)]
-    tries = [fit(C, few, 30) for C in STARTS]
-    best = fit(min((t for t in tries if t.x[2] < -1), key=lambda t: t.cost, default=tries[0]).x[:3], ids, 100)
-    g = np.r_[best.x[:3], 0.0]
-    err = {i: np.median(np.linalg.norm(pitch.project(best.x[3 + 4 * j:7 + 4 * j], g, kps[i][0], size)[0] - kps[i][1], axis=1))
-           for j, i in enumerate(ids)}
-    states = {i: best.x[3 + 4 * j:7 + 4 * j] for j, i in enumerate(ids) if err[i] < size[0] / 12}
-    return (g, states) if states else None
+
+def starts(kps, tops, size, n=8):
+    """The n likeliest camera positions, none close to another: [(g, {frame: state})]. From each place on a coarse grid
+    the landmarks aim the camera and a quick search snaps it to the paint; how well it snaps ranks the place. The
+    landmarks alone are too rough to rank them: they are often wrong by tens of meters where the view is unusual."""
+    most = max(len(X) for X, *_ in kps.values())
+    ids = [i for i in sorted(kps) if len(kps[i][0]) > 0.75 * most]              # few that agree are often all wrong
+    ids = [ids[j] for j in np.unique(np.linspace(0, len(ids) - 1, 8).round().astype(int))]
+    L, W, few = pitch.L, pitch.W, ids[::max(1, len(ids) // 2)][:2]
+    grid = [np.array([x * L, W + d, -h, 0]) for d in (10, 23, 45, 85) for x in (0, 0.25, 0.5, 0.75, 1) for h in (7, 14, 28)]
+    grid += [np.array([x, y * W, -14, 0]) for x in (-30, L + 30) for y in (0.3, 0.7)]
+    rank = lambda g: np.mean([snap(s, g, unpack(tops[i], size), size, 1, 100)[1] for i, s in aim(g, kps, few, size)[0].items()])
+    place = lambda g: np.r_[g[:2] / 12 * 40 / max(30, np.hypot(g[0] - L / 2, g[1] - W / 2)), 3 * np.log(-g[2])]
+    out = []
+    for g in sorted(grid, key=rank, reverse=True):
+        if len(out) < n and all(np.linalg.norm(place(g) - place(o)) > 1 for o in out):
+            out.append(g)
+    return [(g, aim(g, kps, ids, size)[0]) for g in out], ids
 
 
 def snap(s, g, top, size, wide, tries=400):
@@ -298,7 +307,7 @@ def snap(s, g, top, size, wide, tries=400):
     q = size[0] / 480
     small = cv2.resize(top, (480, round(size[1] / q)), interpolation=cv2.INTER_AREA)
     near = np.exp(-(cv2.distanceTransform(np.uint8(small < 12), cv2.DIST_L2, 5) / 3) ** 2)
-    rng, X = np.random.default_rng(0), LX[::4]
+    rng, X = np.random.default_rng(0), pitch.LX[::4]
 
     def score(S):
         uv, z = pitch.project(S, g, X, size)
@@ -340,12 +349,85 @@ def fit_jointly(S, g, tops, kps, size, reach, drop=()):
     return {i: sol.x[4 + 4 * j:8 + 4 * j] for j, i in enumerate(ids)}, sol.x[:4]
 
 
+def settle(g, known, tops, kps, size):
+    """Position and distortion from a few frames: snap each frame to the paint, fit the shared camera, and repeat,
+    because a better camera lets more frames snap. Touchlines join late: dashed coaching lines and advertising strips
+    run right beside them and would capture a wide search. Returns g, the states of the frames that fit, and how well."""
+    scale, best = size[0] / 1280, None
+    for rnd, reaches in enumerate([(28, 24, 20, 16, 12, 9), (24, 16, 12, 9), (16, 12, 9), ()]):
+        snapped = {i: snap(s, g, unpack(tops[i], size), size, 1 if rnd == 0 else 0.4) for i, s in known.items()}
+        top = max(v for _, v in snapped.values())
+        known = {i: s for i, (s, _) in snapped.items()}
+        use = {i: s for i, (s, v) in snapped.items() if v > 0.85 * top}         # a wrong aim never matches this well
+        score = np.mean([v for _, v in snapped.values()])
+        if best is None or score > best[0]:
+            best = score, g, use, top
+        for reach in reaches:
+            use, g = fit_jointly(use, g, tops, kps, size, int(reach * scale), TOUCH if rnd == 0 else ())
+        known.update(use)
+    _, g, known, top = best
+    for reach in (9, 7, 6, 5, 5):
+        known, g = fit_jointly(known, g, tops, kps, size, int(reach * scale))
+    return g, known, top
+
+
+def match(g, known, tops, kps, size):
+    """How well a camera explains what is seen, 0 to 1: the share of its lines that lie on paint, times the share of the
+    paint that lies on its lines, less if the landmarks lie elsewhere. A wrong camera can do well at one, not at all."""
+    q, on, lines, told, paint, miss = size[0] / 480, 0, 0, 0, 0, []
+    for i, s in known.items():
+        small = np.minimum(cv2.resize(unpack(tops[i], size), (480, round(size[1] / q)), interpolation=cv2.INTER_AREA).astype(float), 40)
+        uv, z = pitch.project(s, g, pitch.LX, size)
+        uv, drawn = np.round(uv / q), np.zeros(small.shape, np.uint8)
+        ok = (z > 1) & (uv > 1).all(1) & (uv < np.array(small.shape[::-1]) - 2).all(1)
+        for j in np.flatnonzero(ok[:-1] & ok[1:] & (np.diff(pitch.LID) == 0)):
+            cv2.line(drawn, uv[j].astype(int).tolist(), uv[j + 1].astype(int).tolist(), 1)
+        near = lambda m: cv2.dilate(np.uint8(m), np.ones((3, 3), np.uint8)) > 0
+        on += (near(small > 10) & (drawn > 0)).sum(); lines += drawn.sum()
+        told += small[near(drawn) & (small > 6)].sum(); paint += small[small > 6].sum()
+        X, uv, _ = kps[i]
+        miss.append(np.median(np.linalg.norm(pitch.project(s, g, X, size)[0] - uv, axis=1)) / size[0])
+    return on / max(lines, 1) * told / max(paint, 1) / (1 + (np.median(miss) / 0.03) ** 2)
+
+
+def maps_apart(a, b, size):
+    """Typical distance in meters between where two cameras (g, states) put the same pixels on the pitch."""
+    uv, d = np.array([(x * size[0], y * size[1]) for x in (0.15, 0.4, 0.6, 0.85) for y in (0.45, 0.55, 0.7, 0.85)]), []
+    for i in a[1].keys() & b[1].keys():
+        p, q = (pitch.to_pitch(S[i], g, uv, size) for g, S, *_ in (a, b))
+        on = np.isfinite(p[:, 0]) & (np.abs(p - [pitch.L / 2, pitch.W / 2]) < [pitch.L / 2 + 12, pitch.W / 2 + 12]).all(1)
+        d += np.nan_to_num(np.linalg.norm(p - q, axis=1), nan=99)[on].tolist()
+    return np.median(d) if d else 99
+
+
+def choose(tops, kps, size):
+    """Fit the camera from many starting points and keep the best. Returns (g, states, top), or a reason why not: when
+    even the best matches worse than LEAST, or when another whose map lies more than APART meters away matches MARGIN
+    times as well. A short or shaky clip often fits several wrong cameras about equally."""
+    found, (tries, ids) = [], starts(kps, tops, size)
+    for g, known in tries:
+        try:
+            g, known, top = settle(g, {i: known[i] for i in ids[::2]}, tops, kps, size)
+        except (np.linalg.LinAlgError, ValueError, cv2.error):      # ran off to where no line is in view
+            continue
+        if possible(g):
+            found.append((g, known, top, match(g, known, tops, kps, size)))
+    if not found:
+        return NO_FIT
+    best = max(found, key=lambda c: c[3])
+    if best[3] < LEAST:
+        return NO_FIT
+    if any(c[3] > MARGIN * best[3] and maps_apart(best, c, size) > APART for c in found):
+        return UNCLEAR
+    return settle(best[0], aim(best[0], kps, ids, size)[0], tops, kps, size)        # once more, on all the frames
+
+
 def rebase(s, g, g2, size):
     """The state that, with globals g2, shows the pitch where s showed it with globals g."""
     u, v = np.meshgrid(np.linspace(0.05, 0.95, 6) * size[0], np.linspace(0.3, 0.95, 5) * size[1])
     uv = np.c_[u.ravel(), v.ravel()]
     X = pitch.to_pitch(s, g, uv, size)
-    ok = np.isfinite(X).all(1) & (np.abs(X - [52.5, 34]) < [80, 60]).all(1)
+    ok = np.isfinite(X).all(1) & (np.abs(X - [pitch.L / 2, pitch.W / 2]) < [80, 60]).all(1)
     if ok.sum() < 4:
         return s
     fun = lambda x: pitch.project(x, g2, X[ok], size)[0]
@@ -427,33 +509,15 @@ def chain(S, g, tops, flows, kps, size, reaches, refit=()):
 
 def calibrate_shot(tops, flows, kps, size):
     """tops: PNG-encoded paint images, flows: matches from frame i to i+1 (len n-1), kps: {frame: landmarks(...)}.
-    Returns dict(g, S, cov, support, misfit, fitted), or None when the shot never shows enough pitch."""
-    n = len(tops)
-    found = locate(kps, size)
-    if found is None:
-        return None
-    g, known = found
-    tops, scale = [pack(t) for t in tops], size[0] / 1280
-    # Settle position and distortion on a few frames first: snap each frame to the paint, fit the shared camera,
-    # and repeat, because a better camera lets more frames snap. Touchlines join late: dashed coaching lines and
-    # advertising strips run right beside them and would capture a wide search.
-    best = None
-    for rnd, reaches in enumerate([(28, 24, 20, 16, 12, 9), (24, 16, 12, 9), (16, 12, 9), ()]):
-        snapped = {i: snap(s, g, unpack(tops[i], size), size, 1 if rnd == 0 else 0.4) for i, s in known.items()}
-        top = max(v for _, v in snapped.values())
-        known = {i: s for i, (s, _) in snapped.items()}
-        use = {i: s for i, (s, v) in snapped.items() if v > 0.85 * top}         # a wrong aim never matches this well
-        score = np.mean([v for _, v in snapped.values()])
-        if best is None or score > best[0]:
-            best = score, g, use
-        for reach in reaches:
-            use, g = fit_jointly(use, g, tops, kps, size, int(reach * scale), TOUCH if rnd == 0 else ())
-        known.update(use)
-    if best[0] < 0.4:                               # the lines we expect don't meet the paint we see
-        return None
-    _, g, known = best
-    for reach in (9, 7, 6, 5, 5):
-        known, g = fit_jointly(known, g, tops, kps, size, int(reach * scale))
+    Returns (dict(g, S, cov, support, misfit, fitted), ''), or (None, why) when no camera can be trusted."""
+    if not kps:
+        return None, NO_PITCH
+    n, tops, scale = len(tops), [pack(t) for t in tops], size[0] / 1280
+    kps = {i: (pitch.from_standard(X), uv, px) for i, (X, uv, px) in kps.items()}
+    found = choose(tops, kps, size)
+    if isinstance(found, str):
+        return None, found
+    g, known, top = found
     S = np.full((n, 4), np.nan)
     for i, s in known.items():
         S[i] = s
@@ -466,8 +530,12 @@ def calibrate_shot(tops, flows, kps, size):
     S, g, cov, support, resid, seen, strain = chain(S, g, tops, flows, kps, size, (5, 5, 5))
     poor = mismatched(support, seen)
     lost = cut_off(poor, strain) | poor & (support < 0.25 * np.percentile(support, 80))
+    if not possible(g):
+        return None, NO_FIT
     cov[lost] += np.eye(4) * 0.01                       # claim nothing there: positions 10 m and more uncertain
     fitted = (support > 0.3) & (resid < 4 * scale) & ~lost
+    if not fitted.any():
+        return None, NO_FIT
     # typical miss between model and paint, px: a frame without paint gets the shot's median, never less than 1
     misfit = np.maximum(np.where(support > 0.3, resid, np.median(resid[support > 0.3]) if (support > 0.3).any() else 10), 1)
-    return dict(g=g, S=S, cov=cov, support=support, misfit=misfit, fitted=fitted)
+    return dict(g=g, S=S, cov=cov, support=support, misfit=misfit, fitted=fitted), ''

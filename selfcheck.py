@@ -3,8 +3,14 @@
 The camera starts on the left box, pans to midfield, zooms in on empty grass where NO line is visible, then pans
 to the right box. The solver gets only the pictures and the player boxes: where the camera stands, where it looks and
 the lens distortion are for it to find. Then the players are followed across the pitch and their tracks checked.
+
+Before that: the pitch against the laws of the game, views that must be refused, and the whole program on two seconds of
+the real demo clip, where the map is compared with positions measured by hand.
 """
+import csv
+import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -13,6 +19,7 @@ import numpy as np
 
 import calibrate
 import detect
+import minimap
 import people
 import pitch
 
@@ -63,18 +70,18 @@ def players(i):
     return p0 + v * np.sin(i / 25 + np.arange(40))[:, None]
 
 
-def boxes(i, s):
-    """Player boxes, and which pitch position each belongs to."""
+def boxes(i, s, g=G):
+    """Player boxes, which pitch position each belongs to, and which player it is."""
     P = players(i)
-    foot, z = pitch.project(s, G, P, SIZE)
-    head, _ = pitch.project(s, G, np.c_[P, np.full(len(P), -1.8)], SIZE)
+    foot, z = pitch.project(s, g, P, SIZE)
+    head, _ = pitch.project(s, g, np.c_[P, np.full(len(P), -1.8)], SIZE)
     h = foot[:, 1] - head[:, 1]
     B = np.c_[foot[:, 0] - 0.2 * h, head[:, 1], foot[:, 0] + 0.2 * h, foot[:, 1]]
     ok = (z > 1) & (foot > 0).all(1) & (foot < SIZE).all(1)
-    return B[ok], P[ok]
+    return B[ok], P[ok], np.flatnonzero(ok)
 
 
-def render(i, s, ground, crowd, norm):
+def render(i, s, ground, crowd, norm, G=G):
     w, h = SIZE[0] * SS, SIZE[1] * SS
     r, dn, fw = pitch.axes(s)
     d = norm / np.float32(np.exp(s[3])) @ np.float32([r, dn]) + np.float32(fw)
@@ -86,14 +93,152 @@ def render(i, s, ground, crowd, norm):
     wall = cv2.remap(crowd, at((G[0] + d[:, 0] * tw + 80) * 10), at((G[2] + d[:, 2] * tw + 40) * 10), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     img = np.where((X[:, 1].reshape(h, w) < -8)[..., None] | (d[:, 2].reshape(h, w) <= 1e-4)[..., None], wall, img)
     img = cv2.resize(img, SIZE, interpolation=cv2.INTER_AREA)
-    for j, (x0, y0, x1, y1) in enumerate(boxes(i, s)[0]):
+    B, _, who = boxes(i, s, G)
+    for j, (x0, y0, x1, y1) in zip(who, B):
         cv2.ellipse(img, (int((x0 + x1) / 2), int((y0 + y1) / 2)), (int((x1 - x0) / 3), int((y1 - y0) / 2)), 0, 0, 360,
-                    (240, 240, 240) if j % 2 else (40, 40, 200), -1, cv2.LINE_AA)
+                    (200, 110, 40) if j % 2 else (40, 40, 200), -1, cv2.LINE_AA)
     img = cv2.GaussianBlur(img, (3, 3), 0) + np.random.default_rng(i).normal(0, 5, img.shape)
     return cv2.imdecode(cv2.imencode('.jpg', img.clip(0, 255).astype(np.uint8), [1, 80])[1], 1)
 
 
+def check_pitch():
+    """Every size here is written out from the laws of the game, not taken from the code under test."""
+    for size in ((105, 68), (100, 64), (105, 68)):
+        pitch.resize(*size)
+        l, w = size
+        X = pitch.LX
+        on = lambda x, y: np.hypot(*(X - [x, y]).T).min() < 0.2
+        assert abs(X[:, 0].max() - l) < 0.1 and abs(X[:, 1].max() - w) < 0.1 and np.abs(X.min(0)).max() < 0.1, 'outline'
+        for x in (16.5, l - 16.5):
+            assert on(x, w / 2 - 20.16) and on(x, w / 2 + 20.16), 'penalty area'
+        for x in (5.5, l - 5.5):
+            assert on(x, w / 2 - 9.16) and on(x, w / 2 + 9.16), 'goal area'
+        assert on(l / 2 + 9.15, w / 2) and on(l / 2, w / 2 - 9.15) and not on(l / 2 + 8, w / 2 + 2), 'center circle'
+        assert on(11 + 9.15, w / 2) and on(l - 11 - 9.15, w / 2), 'penalty arcs'
+        marks = np.array([[0, 0], [16.5, 13.84], [16.5, 54.16], [52.5, 34], [52.5, 24.85], [88.5, 34], [105, 68]])
+        there = np.array([[0, 0], [16.5, w / 2 - 20.16], [16.5, w / 2 + 20.16], [l / 2, w / 2], [l / 2, w / 2 - 9.15], [l - 16.5, w / 2], [l, w]])
+        assert np.abs(pitch.from_standard(marks) - there).max() < 0.1, 'landmarks on a pitch of another size'
+    pitch.known = False
+
+
+# Where the paint crosses in frame 440 of demo/corner.mp4, read off the picture by hand, and where the laws put it
+CLIP, FIRST, FRAME = Path(__file__).parent / 'demo' / 'corner.mp4', 414, 440
+PIXELS = [[1321, 694], [334, 412], [305, 547], [954, 426], [1105, 528], [677, 469]]
+PLACES = [[16.5, 54.16], [5.5, 24.84], [5.5, 43.16], [16.5, 26.69], [16.5, 41.31], [11, 34]]
+
+
+FEET = [((1143, 432), 'referee'), ((1291, 505), 'team B'), ((1255, 572), 'team A'), ((481, 500), 'team B'), ((224, 449), 'team B')]
+
+
+def check_real():
+    """The whole program on the clip's last frames: people found, right places, right colors, drawn where they belong."""
+    with tempfile.TemporaryDirectory() as tmp:
+        cut = Path(tmp) / 'selfcheck.avi'
+        out = cv2.VideoWriter(str(cut), cv2.VideoWriter_fourcc(*'MJPG'), 30, (1920, 1080))
+        frames = list(minimap.frames_of(CLIP))[FIRST:]
+        for f in frames:
+            out.write(f)
+        out.release()
+        top = calibrate.paint_image(frames[FRAME - FIRST], [])
+        assert (top[:270] > 0).mean() < 1e-4 and (top[300:] > 0).sum() > 2000, 'paint in the stands, or none on the pitch'
+        subprocess.run([sys.executable, 'minimap.py', str(cut)], cwd=Path(__file__).parent, check=True, stdout=subprocess.DEVNULL)
+        made = Path(__file__).parent / 'out'
+        rows = [q for q in csv.DictReader(open(made / 'selfcheck.csv')) if int(q['frame']) == FRAME - FIRST and q['who'] != 'ball']
+        frame = list(minimap.frames_of(made / 'selfcheck.mp4'))[FRAME - FIRST]
+        for f in made.glob('selfcheck*'):
+            f.unlink()
+    H, _ = cv2.findHomography(np.float64(PIXELS), np.float64(PLACES))
+    far = []
+    # feet of people who stand alone, by hand, with the kit they wear
+    for (u, v), who in FEET:
+        x, y = cv2.perspectiveTransform(np.float64([[[u, v]]]), H)[0, 0]
+        near = min(rows, key=lambda q: np.hypot(float(q['x_m']) - x, float(q['y_m']) - y))
+        far.append(np.hypot(float(near['x_m']) - x, float(near['y_m']) - y))
+        assert near['who'] == who, f"{who} at {x:.0f}, {y:.0f} came out as {near['who']}"
+        # the map is drawn at 5.7 px per meter from (1301, 150)
+        dot = frame[round(150 + 5.7 * float(near['y_m'])), round(1301 + 5.7 * float(near['x_m']))].astype(int)
+        ink = {'team A': (60, 60, 235), 'team B': (235, 150, 40), 'referee': (40, 215, 245)}[who]
+        assert np.abs(dot - ink).max() < 60, f'no {who} dot at {x:.0f}, {y:.0f} on the map, but color {dot}'
+    print(f"real clip: {len(rows)} people mapped, the {len(FEET)} measured by hand are {np.median(far):.2f} m off typically, {max(far):.2f} m at worst")
+    assert len(rows) >= 10 and max(far) < 1.5
+
+
+def look(frames, boxes):
+    """What minimap.look() finds in pictures, with the people given."""
+    with ThreadPoolExecutor(3) as ex:
+        tops = list(ex.map(calibrate.paint_image, frames, boxes))
+        grey = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames]
+        flows = list(ex.map(calibrate.flow, grey, grey[1:], boxes))
+    net, size = detect.session('pitchnet.onnx'), frames[0].shape[1::-1]
+    marks = {i: calibrate.landmarks(net.run(None, {'picture': calibrate.net_input(frames[i], tops[i])[None]})[0][0], size) for i in range(0, len(frames), 5)}
+    return tops, [cv2.imencode('.png', t)[1] for t in tops], flows, {i: m for i, m in marks.items() if m}
+
+
+def check_refusals(pngs, flows, marks):
+    """Views that fit no camera, or more than one, must get no map."""
+    upside_down = [cv2.imencode('.png', cv2.imdecode(p, 0)[::-1])[1] for p in pngs[:40]]
+    assert calibrate.calibrate_shot(upside_down, flows[:39], {i: m for i, m in marks.items() if i < 40}, SIZE)[0] is None, 'fitted a pitch to something else'
+    # the demo clip's first 100 frames once got a map 16 m off that claimed 0.6 m
+    frames = list(minimap.frames_of(CLIP, 100))
+    _, pngs, flows, marks = look(frames, [[]] * 100)
+    c, why = calibrate.calibrate_shot(pngs, flows, marks, (1920, 1080))
+    assert c is None, 'mapped a view that fits several cameras'
+    print(f'refused, as it should: {why!r}')
+
+
+def check_people(frames, pngs, flows, marks, S):
+    """Two shots through the same steps as a real clip, with a known answer for every dot."""
+    G2, n2, dark = np.array([80.0, 104.0, -12.0, -0.012]), 50, 12
+    at = np.c_[np.linspace(84, 92, n2), np.full(n2, 34), np.zeros(n2)] - G2[:3]
+    S2 = np.c_[np.arctan2(at[:, 0], -at[:, 1]), np.arctan2(at[:, 2], np.hypot(at[:, 0], at[:, 1])), np.zeros(n2), np.full(n2, np.log(1400))]
+    ground, crowd = textures()
+    norm = undistorted()
+    with ThreadPoolExecutor(2) as ex:
+        second = list(ex.map(lambda i: render(i, S2[i], ground, crowd, norm, G2), range(n2)))
+    _, pngs2, flows2, marks2 = look(second, [boxes(i, S2[i], G2)[0] for i in range(n2)])
+    none = np.zeros((0, 2)), np.zeros((0, 2))
+    for i in range(n2 - dark, n2):                                  # the end of the second shot shows something else
+        pngs2[i], flows2[i - 1] = cv2.imencode('.png', cv2.imdecode(pngs2[i], 0)[::-1])[1], none
+        marks2.pop(i, None)
+    rng, gone = np.random.default_rng(5), 6
+    real, found, ball, kick = [], [], [], []
+    for i, f in enumerate(frames + second):
+        j, s, g = (i, S[i], G) if i < N else (i - N, S2[i - N], G2)
+        B, P, who = boxes(j, s, g)
+        keep = (rng.random(len(B)) > 0.1) & ~((who == gone) & (i > 25) & (i < 45))      # one in ten is missed, one player for longer
+        B = B[keep] + rng.normal(0, 1.5, (keep.sum(), 4))
+        found.append((np.c_[B, np.full(len(B), 0.8)], np.array([people.kit(f, b) for b in B]).reshape(-1, 9)))
+        real.append((P[keep], who[keep]))
+        kick.append(np.array([[10 + 0.3 * j, 50 - 0.1 * j]]))
+        uv = pitch.project(s, g, kick[-1], SIZE)[0]
+        ball.append(np.c_[np.r_[uv, rng.uniform(0, SIZE, (2, 2))], [0.8, 0.6, 0.55]])
+    d = dict(fps=25, size=SIZE, people=found, ball=ball, tops=pngs + pngs2, flows=flows + [none] + flows2,
+             cut=[False] * (N - 1) + [True] + [False] * (n2 - 1), kps=marks | {N + i: m for i, m in marks2.items()})
+    shots = minimap.calibrate_all(d)
+    rows, balls = minimap.locate_people(d, shots)
+    err, team, held, shown, ball_err = [], [], {}, 0, []
+    for i, (own, (P, who)) in enumerate(zip(rows, real)):
+        if i >= N + n2 - dark:
+            shown += len(own) + (balls[i] is not None)
+            continue
+        for t, side, x, y, *_ in own:
+            k = np.hypot(*(P - [x, y]).T).argmin()
+            err.append(np.hypot(*(P[k] - [x, y])))
+            team.append(side == who[k] % 2)                         # red is team A, blue is team B
+            held.setdefault((i >= N, who[k]), []).append(t)
+        if balls[i]:
+            ball_err.append(np.hypot(*(kick[i][0] - balls[i][:2])))
+    steady = np.mean([max(map(v.count, set(v))) / len(v) for v in held.values()])
+    print(f"people: {np.median(err):.2f} m off typically, {np.percentile(err, 95):.2f} m for the worst 5%; {np.mean(team):.0%} in the right team, "
+          f"{steady:.0%} under one number; {shown} dots where the view was lost; ball in {len(ball_err)} frames, {np.median(ball_err or [99]):.2f} m off")
+    assert len(err) > 0.8 * sum(len(P) for P, _ in real[:-dark]) and np.percentile(err, 95) < 1.2, 'people in the wrong place'
+    assert np.mean(team) > 0.97 and steady > 0.95 and not shown, 'teams, numbers, or dots in a lost view'
+    assert len(set(held[False, gone])) == 1, 'a player who was hidden for a moment came back as someone else'
+    assert len(ball_err) > 60 and np.percentile(ball_err, 95) < 1, 'ball'
+
+
 def main():
+    check_pitch()
     S = truth()
     ground, crowd = textures()
     norm = undistorted()
@@ -101,17 +246,11 @@ def main():
         frames = list(ex.map(lambda i: render(i, S[i], ground, crowd, norm), range(N)))
     cv2.imwrite(str(Path(__file__).parent / 'docs' / 'synthetic.jpg'), np.vstack([np.hstack([frames[0], frames[70]]), np.hstack([frames[120], frames[-1]])]))
     bx = [boxes(i, S[i])[0] for i in range(N)]
-    with ThreadPoolExecutor(3) as ex:
-        tops = list(ex.map(calibrate.paint_image, frames, bx))
-        grey = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames]
-        flows = list(ex.map(calibrate.flow, grey, grey[1:], bx))
-    net = detect.session('pitchnet.onnx')
-    marks = {i: calibrate.landmarks(net.run(None, {'picture': calibrate.net_input(frames[i], tops[i])[None]})[0][0], SIZE) for i in range(0, N, 5)}
-    marks = {i: m for i, m in marks.items() if m}
+    tops, pngs, flows, marks = look(frames, bx)
     off = [np.linalg.norm(pitch.to_pitch(S[i], G, uv, SIZE) - X, axis=1) for i, (X, uv, _) in marks.items()]
     print(f"pitch net: made sense of {len(marks)} of {len(range(0, N, 5))} pictures, {np.median(np.concatenate(off)):.1f} m off before fitting")
-    c = calibrate.calibrate_shot([cv2.imencode('.png', t)[1] for t in tops], flows, marks, SIZE)
-    assert c, 'no calibration'
+    c, why = calibrate.calibrate_shot(pngs, flows, marks, SIZE)
+    assert c, why
     print(f"camera position error {np.linalg.norm(c['g'][:3] - G[:3]):.2f} m, distortion {c['g'][3]:.4f} (true {G[3]})")
 
     rng = np.random.default_rng(5)
@@ -142,22 +281,11 @@ def main():
     assert np.percentile(r[~no_lines, 1], 95) < 0.3 and np.percentile(r[no_lines, 1], 95) < 1.0
     assert inside > 0.85, 'the uncertainty is too optimistic'
 
-    dets, own = [], []
-    for i in range(N):
-        B, P = boxes(i, S[i])
-        foot = np.c_[(B[:, 0] + B[:, 2]) / 2, B[:, 3]] + rng.normal(0, 2, (len(B), 2))
-        keep = rng.random(len(B)) > 0.1                             # the detector misses one in ten
-        xy = pitch.to_pitch(c['S'][i], c['g'], foot, SIZE)[keep]
-        cov = pitch.pitch_cov(c['S'][i], c['g'], c['cov'][i], foot, SIZE, np.hypot(2, c['misfit'][i]))[keep]
-        dets.append((xy, cov, np.full(len(xy), 0.8), np.full((len(xy), 6), np.nan)))
-        own.append([int(np.abs(players(i) - p).sum(1).argmin()) for p in P[keep]])
-    holds = {}                                                      # track number -> the real players it was put on
-    for ids, real in zip(people.track(dets, 25), own):
-        for t, p in zip(ids, real):
-            holds.setdefault(t, []).append(p)
-    right = sum(max(map(v.count, set(v))) for t, v in holds.items() if t > 0) / sum(map(len, own))
-    print(f"tracking without any shirt colors: {right:.0%} of sightings on the right track")
-    assert right > 0.9
+    gap = sorted(c['cov'][bare, 0, 0])[-5] / np.median(c['cov'][~bare, 0, 0])
+    assert gap > 4, 'carrying the camera without lines costs no confidence'
+    check_refusals(pngs, flows, marks)
+    check_people(frames, pngs, flows, marks, S)
+    check_real()
     print('OK')
 
 

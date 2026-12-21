@@ -32,6 +32,8 @@ The first solver stopped early. Its answer looked believable, but the lens disto
 
 The program claimed to be right to 1 cm while its lines were visibly off the paint. Hundreds of paint points on one line share the same mistake, so they are not hundreds of separate measurements. Nearby points now count for much less, and any leftover miss is added to the stated error.
 
+That was still not honest enough. On six labeled matches only 53% of the positions fell inside the range the program claimed, where about 90% should. The fit can't know about everything that is off in a real clip, starting with the pitch itself, which is never exactly 105 by 68 m. So I measured the gap on those six matches and widened the range to match: never less than 0.4 m, and one and a half times what the fit believes. Now 92% fall inside, and between 85% and 98% on each match.
+
 ### Green shirts on green grass
 
 One team wore neon green. The shirt finder threw away "grass color", and the shirts went with it. Grass is now whatever color surrounds that particular player.
@@ -55,6 +57,28 @@ One clip put the center circle in the stands. Green and white specks side by sid
 ### Sure of itself, and wrong
 
 In the demo clip, the first three seconds had every pitch line in the wrong place, while the panel said it was right to 0.6 m. One blurred frame had broken the chain, and the fit before it never recovered. Now, frames whose lines match the paint much worse than the rest of the shot are fitted again, one step at a time, starting from the good ones. If that fails too, the map says it has lost the pitch and hides the positions.
+
+### Several cameras that fit equally well
+
+That fix covered the full demo clip. Cut to its first 100 frames, the same clip still got a map 16 m off, with a green "locked" and a claim of 0.6 m. The pitch network misreads that view by tens of meters, and in a short clip there are no better frames to correct it. The fit started from the wrong place and found a wrong camera that looked plausible.
+
+The program now tries 64 places a camera could stand, follows up the eight best, and scores each on how much of its drawn lines lie on paint and how much of the paint it explains. Cameras on the pitch or at grass level are ruled out. If two clearly different cameras fit about equally well, or no frame's lines fit in the end, there is no map, and the video says so.
+
+I cut the six labeled matches into 108 pieces of half a second to 15 seconds. 99 get a map and none is more than 2 m off, typically about 0.4 m. The other nine get no map. The demo clip's first 100 frames are refused too, and from 150 frames on it finds the right camera.
+
+### Good clips refused (still open)
+
+Three of those nine pieces are four to eight seconds long, enough that they should work. All three belong to matches that get a good map from the full 15 seconds. I would rather show nothing than something wrong, so the rule stays strict for now.
+
+### Two dots for one player
+
+The detector sometimes draws a second box around someone. Each box started its own dot, and the two kept trading places. The program also allowed for far too large a jump between frames, because it used the camera's full error, which hardly changes from one frame to the next. Dropping the second boxes and allowing only for the wobble of the feet cut the number of times a dot changed identity from 46 to 26 per clip on average.
+
+### The same shirt in sun and in shade
+
+One pitch lay half in shadow, and a red shirt in the shade looks nothing like a red shirt in the sun. Teams were split by raw color, so players changed sides when they crossed the edge of the shadow. The program now judges each shirt by the light on the grass at the player's feet.
+
+Goalkeepers had a problem of their own. They wear a third color, so they were shown as referees. What gives a keeper away is standing at the end of the pitch their team defends, and the program was getting that end wrong, because someone seen for a moment counted as much as someone seen throughout. With both fixed, real referees are shown as referees 94% of the time, against 54% before.
 
 ### Things that look like a ball (still open)
 

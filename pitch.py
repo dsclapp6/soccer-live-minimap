@@ -1,14 +1,16 @@
 """Pitch template and camera model.
 
-World frame in metres: x along the pitch (left goal line 0, right goal line 105), y across it
-(far touchline 0, near touchline 68, where the main camera stands), z DOWN (so a camera 20 m up has z = -20).
+World frame in metres: x along the pitch (left goal line 0, right goal line L), y across it
+(far touchline 0, near touchline W, where the main camera stands), z DOWN (so a camera 20 m up has z = -20).
 
 A broadcast camera stands still and pans, tilts, rolls and zooms. So a shot has one set of globals
 g = [Cx, Cy, Cz, k] (position, lens distortion) and each frame has a state s = [pan, tilt, roll, log f].
 """
 import numpy as np
 
-L, W = 105.0, 68.0
+STANDARD = 105.0, 68.0                                  # the size professional leagues ask for
+L, W = STANDARD
+known = False                                            # whether anybody said how large this pitch is
 LW = 0.06          # half a 12 cm line: the laws measure to outer edges, we fit line centres
 BOX, GOAL_BOX, SPOT, R = 16.5, 5.5, 11.0, 9.15
 BOX_H, GOAL_H = 7.32 / 2 + BOX, 7.32 / 2 + GOAL_BOX     # half-widths of penalty and goal areas
@@ -35,6 +37,26 @@ def lines(step=0.25):
         X.append(np.c_[cx + r * np.cos(a), m + r * np.sin(a)]); T.append(np.c_[-np.sin(a), np.cos(a)])
         ID += [len(seg) + i] * len(a)
     return np.vstack(X), np.vstack(T), np.array(ID)
+
+
+
+LX, LT, LID = lines()
+
+
+def resize(length, width):
+    """Map a pitch of another size from here on. The laws fix everything painted inside it."""
+    global L, W, LX, LT, LID, known
+    L, W, known = float(length), float(width), True
+    LX, LT, LID = lines()
+
+
+def from_standard(X):
+    """Where points of a standard pitch lie on this one: areas and center circle keep their size, the grass between
+    them stretches."""
+    (l, w), box = STANDARD, BOX_H
+    x = np.interp(X[:, 0], [0, BOX, l / 2 - R, l / 2 + R, l - BOX, l], [0, BOX, L / 2 - R, L / 2 + R, L - BOX, L]) + np.minimum(X[:, 0], 0) + np.maximum(X[:, 0] - l, 0)
+    y = np.interp(X[:, 1], [0, w / 2 - box, w / 2 + box, w], [0, W / 2 - box, W / 2 + box, W]) + np.minimum(X[:, 1], 0) + np.maximum(X[:, 1] - w, 0)
+    return np.c_[x, y]
 
 
 def axes(s):

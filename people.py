@@ -159,9 +159,9 @@ def assign_teams(tracks):
         who = np.array([1, 0, 2])[who]
     out.update(zip(use, (int(k) for k in who)))
     who, x = np.array([out[i] for i in use]), np.array([tracks[i]['x'] for i in use])
-    mid = [np.average(x[who == k], weights=seen[who == k]) if (who == k).any() else 52.5 for k in (0, 1)]
+    mid = [np.average(x[who == k], weights=seen[who == k]) if (who == k).any() else pitch.L / 2 for k in (0, 1)]
     for goal in (0, pitch.L):
-        at_goal = [i for i in use if out[i] == REFEREE and abs(tracks[i]['x'] - goal) < 20 and abs(tracks[i]['y'] - 34) < 18]
+        at_goal = [i for i in use if out[i] == REFEREE and abs(tracks[i]['x'] - goal) < 20 and abs(tracks[i]['y'] - pitch.W / 2) < 18]
         if at_goal:
             # often seen, close to goal, in a kit unlike either team's; other pieces of track in that kit are keeper too
             kit = {i: tracks[i]['kit'] for i in at_goal}
