@@ -2,11 +2,12 @@
 
     python minimap.py data/08fd33_0.mp4            ->  out/08fd33_0.mp4, out/08fd33_0.csv
 
-Pass 1 looks at pixels (detectors, paint, background motion) and is cached in out/<clip>.pkl; delete that file
-to redo it. Then each shot is calibrated as a whole, people are mapped to the pitch, and pass 2 draws.
+Pass 1 looks at pixels (detectors, paint, background motion) and is remembered in out/ under a key made from the
+video, the settings and the models, so it is redone when any of them changes. Then each shot is calibrated as a whole, people are mapped to the pitch, and pass 2 draws.
 """
 import argparse
 import csv
+import hashlib
 import pickle
 from pathlib import Path
 
@@ -23,8 +24,12 @@ from people import REFEREE, TEAM_A, TEAM_B, UNKNOWN
 HERE = Path(__file__).parent
 NET_EVERY = 5                   # run the pitch net every 5th frame; paint and motion do the rest
 EDGE = 1.0                      # metres outside the lines that still count as on the pitch
-SOLID, HIDE = 0.75, 2.0         # metres of 1-sigma error: above SOLID is low confidence, above HIDE is not shown
-BALL_SCORE = 0.39               # detector score below which a ball is more likely something else
+SOLID, HIDE = 1.0, 3.0          # metres of 1-sigma error: above SOLID is low confidence, above HIDE is not shown
+FLOOR, WIDEN = 0.4, 1.5         # real clips miss by more than the fit can know of
+SIZE_DOUBT = 0.6                # metres: what not knowing the size of the pitch adds (see BUILD_LOG.md)
+BALL_SCORE = 0.5                # detector score below which a ball is more likely something else
+JITTER_PX = 10.0                # how much that wanders from one frame to the next
+TWIN = 0.4                      # boxes that overlap more than this show the same person
 FOOT_PX = 2.0                   # how well a box bottom marks the feet (at 1920 px wide)
 COL = {TEAM_A: (60, 60, 235), TEAM_B: (235, 150, 40), REFEREE: (40, 215, 245), UNKNOWN: (170, 170, 170)}
 NAME = {TEAM_A: 'team A', TEAM_B: 'team B', REFEREE: 'referee', UNKNOWN: 'unknown'}
@@ -55,7 +60,7 @@ def look(path, limit):
         size = out['size'] = f.shape[1::-1]
         boxes, ball = detect.detect(finder, f)
         boxes = boxes[boxes[:, 4] > 0.1]
-        out['people'].append((boxes, np.array([people.kit(f, b[:4]) for b in boxes]).reshape(-1, 6)))
+        out['people'].append((boxes, np.array([people.kit(f, b[:4]) for b in boxes]).reshape(-1, 9)))
         out['ball'].append(np.c_[(ball[:, 0] + ball[:, 2]) / 2, ball[:, 3:]])
         boxes = boxes[boxes[:, 4] > 0.3, :4]
         top = calibrate.paint_image(f, boxes)
@@ -77,9 +82,21 @@ def look(path, limit):
     return out
 
 
+def fingerprint(path, limit):
+    """Short code that changes with the video's content, the settings and the models."""
+    files = sorted(path.parent.glob(f'*{path.suffix}')) if '%' in path.name else [path]
+    h = hashlib.sha256(repr((limit, NET_EVERY, detect.TILES, detect.OVERLAP)).encode())
+    for f in files + [detect.MODELS / 'detector.onnx', detect.MODELS / 'pitchnet.onnx']:
+        with open(f, 'rb') as fh:
+            h.update(hashlib.file_digest(fh, 'sha256').digest())
+    return h.hexdigest()[:12]
+
+
 def first_pass(path, limit, name):
-    """look(), remembered in out/<name>.pkl."""
-    cache = HERE / 'out' / f'{name}.pkl'
+    """look(), remembered in out/<name>_<fingerprint>.pkl."""
+    if not path.parent.is_dir() or '%' not in path.name and not path.is_file():
+        raise SystemExit(f'cannot open {path}')
+    cache = HERE / 'out' / f'{name}_{fingerprint(path, limit)}.pkl'
     if cache.exists():
         print(f'using cached detections {cache.name}')
         return pickle.loads(cache.read_bytes())
@@ -93,21 +110,34 @@ def first_pass(path, limit, name):
 
 
 def calibrate_all(d):
-    """Calibrate shot by shot. Returns [(first frame, last frame + 1, calibration or None)]."""
+    """Calibrate shot by shot. Returns [(first frame, last frame + 1, calibration or None, why there is none)]."""
     n, cuts = len(d['tops']), [0] + [i + 1 for i, c in enumerate(d['cut']) if c] + [len(d['tops'])]
     out = []
     for a, b in zip(cuts, cuts[1:]):
         kps = {i - a: k for i, k in d['kps'].items() if a <= i < b}
-        c = calibrate.calibrate_shot(d['tops'][a:b], d['flows'][a:b - 1], kps, d['size'])
-        out.append((a, b, c))
+        c, why = calibrate.calibrate_shot(d['tops'][a:b], d['flows'][a:b - 1], kps, d['size'])
+        out.append((a, b, c, why))
         if c is None:
-            print(f'  frames {a}-{b - 1}: no mapping (never enough of the pitch in view)')
+            print(f'  frames {a}-{b - 1}: no map. {why}')
         else:
             g, lined = c['g'], c['fitted']
             print(f"  frames {a}-{b - 1}: camera at x {g[0]:.0f} m, {g[1] - pitch.W:.0f} m behind the near touchline, "
                   f"{-g[2]:.0f} m up; lines fitted in {lined.mean():.0%} of frames, "
                   f"median paint misfit {np.median(c['misfit']):.2f} px")
     return out
+
+
+def honest(sigma):
+    """The 1-sigma error to state, from the one the fit works out. Set on six labeled clips, where 92% of positions
+    then lie within twice this, and widened for the size of the pitch if nobody gave it: those clips can't show that
+    part, because their labels assume the standard size too."""
+    return np.hypot(FLOOR if pitch.known else np.hypot(FLOOR, SIZE_DOUBT), WIDEN * sigma)
+
+
+def place(c, i, foot, size):
+    """Where feet (N,2 px) of the shot's frame i stand on the pitch, and the error to state, in meters."""
+    px = np.hypot(FOOT_PX * size[0] / 1920, c['misfit'][i])
+    return pitch.to_pitch(c['S'][i], c['g'], foot, size), honest(pitch.pitch_sigma(c['S'][i], c['g'], c['cov'][i], foot, size, px))
 
 
 def smooth(t, xy, fps):
@@ -136,28 +166,37 @@ def likely_balls(cands, found, c, size):
         for k in {(x, y) for x, y in np.round(p[e].clip(-500, 500) / 2).astype(int).tolist()}:
             cells[k] = cells.get(k, 0) + 1
     near = lambda p: sum(cells.get((round(p[0] / 2) + i, round(p[1] / 2) + j), 0) for i in (-1, 0, 1) for j in (-1, 0, 1))
-    paint = lambda p: min(np.hypot(p[0] - x, p[1] - 34) for x in (pitch.SPOT, pitch.L / 2, pitch.L - pitch.SPOT)) < 0.8
+    paint = lambda p: min(np.hypot(p[0] - x, p[1] - pitch.W / 2) for x in (pitch.SPOT, pitch.L / 2, pitch.L - pitch.SPOT)) < 0.8
     return [q[[not (paint(p) or e and near(p) > 0.2 * len(cands)) for p, e in zip(ps.clip(-500, 500), es)]] if len(q) else q
             for q, ps, es in zip(cands, spot, edge)]
+
+
+def twins(B):
+    """Which boxes are second guesses: they overlap a better-scored box too much to be another person."""
+    I = np.array([detect.overlap(b, B) for b in B]).reshape(len(B), len(B))
+    return (I * (B[:, 4] > B[:, 4:])).max(1, initial=0) > TWIN
 
 
 def locate_people(d, shots):
     """Map feet and ball to the pitch and follow them. Returns per frame [(id, team, x, y, sigma, box)], and the ball."""
     n, size, fps = len(d['tops']), d['size'], d['fps']
-    foot_px = FOOT_PX * size[0] / 1920
     rows, balls, last_id = [[] for _ in range(n)], [None] * n, 0
-    for a, b, c in shots:
+    for a, b, c, _ in shots:
         if c is None:
             continue
-        dets, kept = [], []
+        dets, kept, sigma = [], [], []
+        colors = people.same_light(np.vstack([k for _, k in d['people'][a:b]]))
+        colors = np.split(colors, np.cumsum([len(k) for _, k in d['people'][a:b]])[:-1])
         for i in range(a, b):
-            B, kits = d['people'][i]
+            B, kits = d['people'][i][0], colors[i - a]
             foot = np.c_[(B[:, 0] + B[:, 2]) / 2, B[:, 3]]
-            xy = pitch.to_pitch(c['S'][i - a], c['g'], foot, size)
-            cov = pitch.pitch_cov(c['S'][i - a], c['g'], c['cov'][i - a], foot, size, np.hypot(foot_px, c['misfit'][i - a]))
+            xy, err = place(c, i - a, foot, size)
+            # from frame to frame the camera's error hardly changes, so following people only has to allow for the feet
+            jitter = pitch.pitch_cov(c['S'][i - a], c['g'], np.zeros((4, 4)), foot, size, JITTER_PX * size[0] / 1920)
             with np.errstate(invalid='ignore'):     # coaches, ball kids and the crowd are not on the pitch
-                ok = (foot[:, 1] < size[1] - 3) & ((xy > -EDGE) & (xy < [pitch.L + EDGE, pitch.W + EDGE])).all(1) & (np.trace(cov, axis1=1, axis2=2) < HIDE ** 2)
-            dets.append((xy[ok], cov[ok], B[ok, 4], kits[ok]))
+                ok = ~twins(B) & (foot[:, 1] < size[1] - 3) & ((xy > -EDGE) & (xy < [pitch.L + EDGE, pitch.W + EDGE])).all(1) & (err < HIDE)
+            dets.append((xy[ok], jitter[ok], B[ok, 4], kits[ok]))
+            sigma.append(err[ok])
             kept.append(B[ok, :4])
         ids, seen = people.track(dets, fps), {}
         for i, own in enumerate(ids):
@@ -170,7 +209,7 @@ def locate_people(d, shots):
             color = np.nanmedian([dets[i][3][j] for i, j in at], 0)
             if len(at) >= 0.4 * fps:
                 about[t] = dict(kit=color, n=len(at), x=np.median(xy[:, 0]), y=np.median(xy[:, 1]),
-                                sigma=np.median([np.sqrt(np.trace(dets[i][1][j])) for i, j in at]))
+                                sigma=np.median([sigma[i][j] for i, j in at]))
         team = people.assign_teams(about)
         for t, q in about.items():
             inside = min(q['x'], pitch.L - q['x'], q['y'], pitch.W - q['y'])
@@ -178,7 +217,7 @@ def locate_people(d, shots):
                 continue                            # in no team's kit and maybe not on the pitch: staff beside it
             f, xy = np.array([i for i, _ in seen[t]]), np.array([dets[i][0][j] for i, j in seen[t]])
             for (i, j), q in zip(seen[t], smooth(f.astype(float), xy, fps)):
-                rows[a + i].append((last_id + t, team[t], *q, np.sqrt(np.trace(dets[i][1][j])), kept[i][j]))
+                rows[a + i].append((last_id + t, team[t], *q, sigma[i][j], kept[i][j]))
         last_id += max(seen, default=0)
 
         def shift(i, uv):
@@ -189,8 +228,7 @@ def locate_people(d, shots):
         ok = np.isfinite(uv[:, 0])
         xy, sig = np.full((b - a, 2), np.nan), np.full(b - a, np.inf)
         for j in np.flatnonzero(ok):
-            xy[j] = pitch.to_pitch(c['S'][j], c['g'], uv[j:j + 1], size)[0]
-            sig[j] = pitch.pitch_sigma(c['S'][j], c['g'], c['cov'][j], uv[j:j + 1], size, np.hypot(foot_px, c['misfit'][j]))[0]
+            xy[j], sig[j] = (v[0] for v in place(c, j, uv[j:j + 1], size))
         k = max(1, round(fps * 0.1))
         for j in np.flatnonzero(ok & (sig < HIDE)):
             lo, hi = max(0, j - k), min(b - a - 1, j + k)
@@ -202,7 +240,7 @@ def locate_people(d, shots):
 
 
 VIDEO, PANEL, HIGH = 1280, 640, 720         # output layout, px: the clip on the left, the map on the right
-M, MX, MY = 5.7, 21, 150                    # map: pixels per metre, and where the pitch corner sits in the panel
+M, MX, MY = 5.7, 21, 150                    # map: pixels per metre (main() fits it), and where the pitch corner sits
 INK, DIM, BACK = (246, 240, 240), (160, 150, 145), (23, 17, 13)
 GOOD, WARN, BAD = (120, 220, 120), (60, 190, 250), (90, 90, 240)
 FONTS = {}
@@ -225,17 +263,23 @@ def on_map(xy):
     return np.round((np.asarray(xy) * M + [MX, MY]) * 16).astype(np.int32)
 
 
+def resize(length, width):
+    """Map a pitch of this size from here on."""
+    global M
+    pitch.resize(length, width)
+    M = min(5.7, (PANEL - 2 * MX) / length, (HIGH - MY - 90) / width)
+
+
 def blank_panel():
     p = np.full((HIGH, PANEL, 3), BACK, np.uint8)
     cv2.rectangle(p, (0, MY - 18), (PANEL, MY + int(pitch.W * M) + 18), (58, 84, 47), -1)
     for k in range(0, 18, 2):                                       # mown stripes
         x = int(MX + k * pitch.L / 18 * M)
         cv2.rectangle(p, (x, MY - 18), (int(x + pitch.L / 18 * M), MY + int(pitch.W * M) + 18), (62, 91, 51), -1)
-    X, _, lid = pitch.lines()
-    for j in np.unique(lid):
-        cv2.polylines(p, [on_map(X[lid == j])], False, (196, 208, 192), 1, cv2.LINE_AA, 4)
+    for j in np.unique(pitch.LID):
+        cv2.polylines(p, [on_map(pitch.LX[pitch.LID == j])], False, (196, 208, 192), 1, cv2.LINE_AA, 4)
     for x in (pitch.SPOT, pitch.L / 2, pitch.L - pitch.SPOT):
-        cv2.circle(p, on_map([x, 34]), 32, (196, 208, 192), -1, cv2.LINE_AA, 4)
+        cv2.circle(p, on_map([x, pitch.W / 2]), 32, (196, 208, 192), -1, cv2.LINE_AA, 4)
     text(p, (MX, 48), 'Live minimap', 28)
     y = MY + int(pitch.W * M) + 52
     for x, t in ((MX + 6, TEAM_A), (MX + 106, TEAM_B), (MX + 206, REFEREE)):
@@ -245,7 +289,7 @@ def blank_panel():
     text(p, (MX + 328, y), 'Ball')
     cv2.circle(p, (MX + 386, y - 5), 5, (255, 255, 255), 1, cv2.LINE_AA)
     text(p, (MX + 398, y), 'Ball in the air: spot is off', color=DIM)
-    text(p, (MX, y + 30), f'Hollow dot: position uncertain by more than {SOLID} m. Bright area: what the camera sees.', color=DIM)
+    text(p, (MX, y + 30), f'Hollow dot: position uncertain by more than {SOLID:.0f} m. Bright area: what the camera sees.', color=DIM)
     return p
 
 
@@ -261,12 +305,12 @@ def view(c, i, size):
 
 def draw_video(v, c, i, size, people, ball):
     """Project the pitch lines back into the picture (they must sit on the real ones) and mark who was found."""
-    sc = VIDEO / size[0]
-    uv, z = pitch.project(c['S'][i], c['g'], calibrate.LX, size)
+    sc = v.shape[1] / size[0]
+    uv, z = pitch.project(c['S'][i], c['g'], pitch.LX, size)
     uv = uv * sc
     ok = (z > 1) & (np.abs(uv) < 4000).all(1)
     over = v.copy()
-    for j in np.flatnonzero(ok[:-1] & ok[1:] & (np.diff(calibrate.LID) == 0)):
+    for j in np.flatnonzero(ok[:-1] & ok[1:] & (np.diff(pitch.LID) == 0)):
         cv2.line(over, np.int32(uv[j] * 16), np.int32(uv[j + 1] * 16), (255, 225, 70), 2, cv2.LINE_AA, 4)
     cv2.addWeighted(over, 0.6, v, 0.4, 0, v)
     for _, team, *_, b in people:
@@ -280,31 +324,33 @@ def draw_video(v, c, i, size, people, ball):
 
 def draw(d, shots, rows, balls, path, dest, limit):
     n, size, fps = len(d['tops']), d['size'], d['fps']
-    vh = int(round(VIDEO * size[1] / size[0] / 2)) * 2
+    fit = min(VIDEO / size[0], HIGH / size[1])
+    w, h = round(size[0] * fit), round(size[1] * fit)
+    x0, y0 = (VIDEO - w) // 2, (HIGH - h) // 2
     vw = cv2.VideoWriter(str(dest), cv2.VideoWriter_fourcc(*'avc1'), fps, (VIDEO + PANEL, HIGH))
     if not vw.isOpened():
         raise SystemExit(f'cannot write {dest}')
     base, trail = blank_panel(), int(fps * 1.5)
-    shot_of = np.concatenate([[k] * (b - a) for k, (a, b, _) in enumerate(shots)])
+    shot_of = np.concatenate([[k] * (b - a) for k, (a, b, *_) in enumerate(shots)])
     where = {(i, r[0]): r for i in range(n) for r in rows[i]}
     off = lambda x, y: not (-3 < x < pitch.L + 3 and -3 < y < pitch.W + 3)
     for i, f in enumerate(frames_of(path, limit)):
-        a, _, c = shots[shot_of[i]]
-        v, p = cv2.resize(f, (VIDEO, vh), interpolation=cv2.INTER_AREA), base.copy()
+        a, _, c, why = shots[shot_of[i]]
+        v, p = cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA), base.copy()
         text(p, (PANEL - MX, 48), f'{i / fps:.1f} s', 18, DIM, 'rs')
         if c is None:
-            msg, col = 'Not enough of the pitch in view', BAD
+            msg, col = why, BAD
         else:
             draw_video(v, c, i - a, size, rows[i], balls[i])
             lit = p.copy()
             cv2.fillPoly(lit, [on_map(view(c, i - a, size))], (255, 255, 255), cv2.LINE_AA, 4)
             lit[:MY - 18] = p[:MY - 18]; lit[MY + int(pitch.W * M) + 18:] = p[MY + int(pitch.W * M) + 18:]
             p = cv2.addWeighted(lit, 0.16, p, 0.84, 0)
-            s = pitch.pitch_sigma(c['S'][i - a], c['g'], c['cov'][i - a], np.array([[size[0] / 2, size[1] * 0.6]]), size, c['misfit'][i - a])[0]
+            s = honest(pitch.pitch_sigma(c['S'][i - a], c['g'], c['cov'][i - a], np.array([[size[0] / 2, size[1] * 0.6]]), size, c['misfit'][i - a])[0])
             if s > HIDE:
                 msg, col = 'Lost the pitch: positions hidden', BAD
             elif c['fitted'][i - a] and s < SOLID:
-                msg, col = f'Locked to the pitch lines, within about {max(2 * s, 0.1):.1f} m', GOOD
+                msg, col = f'Locked to the pitch lines, within about {2 * s:.1f} m', GOOD
             else:
                 msg, col = f'Few lines in view: following camera motion, within about {2 * s:.1f} m', WARN
         cv2.circle(p, (MX + 6, 80), 5, col, -1, cv2.LINE_AA)
@@ -323,8 +369,7 @@ def draw(d, shots, rows, balls, path, dest, limit):
         if balls[i] and not off(*balls[i][:2]):
             cv2.circle(p, on_map(balls[i][:2]), 5 * 16, (255, 255, 255), 1 if balls[i][3] else -1, cv2.LINE_AA, 4)
         canvas = np.full((HIGH, VIDEO + PANEL, 3), BACK, np.uint8)
-        top = (HIGH - min(vh, HIGH)) // 2
-        canvas[top:top + min(vh, HIGH), :VIDEO] = v[:HIGH]
+        canvas[y0:y0 + h, x0:x0 + w] = v
         canvas[:, VIDEO:] = p
         vw.write(canvas)
     vw.release()
@@ -334,7 +379,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('video', type=Path)
     ap.add_argument('--frames', type=int, help='only the first N frames')
+    ap.add_argument('--pitch', metavar='LxW', help='size of the pitch in meters, such as 100x64; without it 105x68 is assumed')
     a = ap.parse_args()
+    if a.frames is not None and a.frames < 1:
+        ap.error('--frames must be 1 or more')
+    if a.pitch:
+        try:
+            length, width = (float(v) for v in a.pitch.lower().split('x'))
+        except ValueError:
+            ap.error('--pitch takes length x width in meters, such as 100x64')
+        if not (90 <= length <= 120 and 45 <= width <= 90):
+            ap.error('--pitch: the laws of the game allow 90-120 m by 45-90 m')
+        resize(length, width)
     name = a.video.stem + (f'_{a.frames}' if a.frames else '')
     stem, d = HERE / 'out' / name, first_pass(a.video, a.frames, name)
     print('calibrating')

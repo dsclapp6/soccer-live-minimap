@@ -7,6 +7,7 @@ const PAINT_PX = 1, FLOW_PX = 0.7, CORR = 150, ROLL = 1.5 * Math.PI / 180;
 const DRIFT = diag4([1.5e-4, 1.5e-4, 1e-4, 4e-4].map(v => v * v)), LOST = diag4([0.05, 0.02, 0.01, 0.1].map(v => 1 / (v * v)));
 const E = 1e-5;                                                     // how far cameras are nudged for derivatives
 export const NO_PITCH = "Not enough of the pitch in view", NO_FIT = "The lines here do not fit a soccer pitch", UNCLEAR = "More than one camera position fits this view";
+const KEPT = 0.6;                                                   // share of a frame's match with the paint that has to survive the motion step
 const LEAST = 0.03, MARGIN = 0.5, APART = 3;                       // see choose(); the same as calibrate.py
 
 /** Network output (240 patches x 4) -> pitch points X, their pixels uv and errors px; null if it makes no sense. */
@@ -452,6 +453,8 @@ export async function calibrateShot(tops, flows, kps, size, tell = async () => {
   const n = tops.length, scale = size[0] / 1280, found = await choose(tops, kps, size, tell);
   if (typeof found === "string") return { why: found };
   const { g, known, top } = found;
+  const supportOf = (i, s, g) => paintTerms(s, g, unpack(tops[i], size), size, Math.floor(5 * scale)).support;
+  const before = [...known].map(([i, s]) => [i, supportOf(i, s, g)]);          // placed by the paint alone, before motion had a say
   let S = Array(n).fill(null);
   for (const [i, s] of known) S[i] = s;
   for (let i = 0; i < n - 1; i++) if (S[i] && !S[i + 1]) S[i + 1] = plus(S[i], stepMotion(S[i], g, flows[i], size)[0]);
@@ -465,6 +468,9 @@ export async function calibrateShot(tops, flows, kps, size, tell = async () => {
   c = await chain(c.S, c.g, tops, flows, kps, size, [5, 5, 5], tell);
   const support = c.terms.map(t => t.support), miss = c.terms.map(t => t.miss), bad = mismatched(c.terms), cut = cutOff(bad, c.strain), low = 0.25 * percentile(support, 80);
   const lost = bad.map((b, i) => cut[i] || b && support[i] < low), usual = median(miss.filter((_, i) => support[i] > 0.3));
+  // one false motion reading can drag all the frames on one side of it off the lines, so hide what lies nearest to those
+  const dragged = before.map(([i, v]) => supportOf(i, c.S[i], c.g) < KEPT * v);
+  lost.forEach((_, i) => { if (dragged[before.reduce((b, [j], k) => Math.abs(j - i) < Math.abs(before[b][0] - i) ? k : b, 0)]) lost[i] = true; });
   if (!possible(c.g)) return { why: NO_FIT };
   lost.forEach((l, i) => { if (l) for (let a = 0; a < 16; a += 5) c.cov[i][a] += 0.01; });            // claim nothing there
   const fitted = support.map((s, i) => s > 0.3 && miss[i] < 4 * scale && !lost[i]);

@@ -32,6 +32,8 @@ The first solver stopped early. Its answer looked believable, but the lens disto
 
 The program claimed to be right to 1 cm while its lines were visibly off the paint. Hundreds of paint points on one line share the same mistake, so they are not hundreds of separate measurements. Nearby points now count for much less, and any leftover miss is added to the stated error.
 
+That was still not honest enough. On six labeled matches only 53% of the positions fell inside the range the program claimed, where about 90% should. The fit can't know about everything that is off in a real clip, starting with the pitch itself, which is never exactly 105 by 68 m. So I measured the gap on those six matches and widened the range to match: never less than 0.4 m, and one and a half times what the fit believes. Now 92% fall inside, and between 85% and 98% on each match.
+
 ### Green shirts on green grass
 
 One team wore neon green. The shirt finder threw away "grass color", and the shirts went with it. Grass is now whatever color surrounds that particular player.
@@ -55,6 +57,60 @@ One clip put the center circle in the stands. Green and white specks side by sid
 ### Sure of itself, and wrong
 
 In the demo clip, the first three seconds had every pitch line in the wrong place, while the panel said it was right to 0.6 m. One blurred frame had broken the chain, and the fit before it never recovered. Now, frames whose lines match the paint much worse than the rest of the shot are fitted again, one step at a time, starting from the good ones. If that fails too, the map says it has lost the pitch and hides the positions.
+
+### Several cameras that fit equally well
+
+That fix covered the full demo clip. Cut to its first 100 frames, the same clip still got a map 16 m off, with a green "locked" and a claim of 0.6 m. The pitch network misreads that view by tens of meters, and in a short clip there are no better frames to correct it. The fit started from the wrong place and found a wrong camera that looked plausible.
+
+The program now tries 64 places a camera could stand, follows up the twelve best, and scores each on how much of its drawn lines lie on paint and how much of the paint it explains. Cameras on the pitch or at grass level are ruled out. If two clearly different cameras fit about equally well, or no frame's lines fit in the end, there is no map, and the video says so.
+
+### A self-check that missed a third of the faults
+
+To test the self-check, one line of the program was broken at a time, 23 times over. It missed seven. Some faults were in the test's own ruler: a pitch drawn 2 m too narrow matched a simulated match drawn with the same wrong size. Two "no map" cases passed for the wrong reason. Two faults in following people never showed, because the simulated players were too far apart. Each has a check of its own now.
+
+Writing one of them turned up a real fault. In the simulated match, a single false reading of the background motion, 90 pixels between two frames, dragged every frame before it off the lines. They were up to 3 m off, and the map still claimed 0.8 m. My first explanation, that the shared camera had moved, was wrong: the camera was fine. The fit had bent one half of the shot to agree with the false reading, and then counted those frames as held in place by it.
+
+Up to eight frames per shot are first placed by the paint alone. The program now checks that each of them still matches the paint at least 60% as well at the end. Around those that don't, the positions are hidden.
+
+### Good clips refused (still open)
+
+The first version of that rule was too careful. It refused nine of 108 short pieces cut from the labeled matches, some of them eight seconds long, and even the simulated match. There were two causes.
+
+Each camera was scored only on the frames it happened to fit. Two that shared no frame could not be compared, so the program called them different even when they were the same camera. Now all of them are scored on the same frames.
+
+The places to follow up were also badly chosen. They were ranked by how much of the drawn lines lay on paint, and a camera zoomed in on one line does well at that. Most of the places were behind the goals, and saving the clip again was enough to lose the right one. They are now ranked by the full score.
+
+Of the 108 pieces, half a second to 15 seconds long, 106 now get a map. The worst is 1.2 m off and the typical one about 0.4 m. The other two are the first one and two seconds of one match. The demo clip is harder. Cut into 73 pieces of half a second to seven seconds, 38 get no map, among them the first 100 frames. The other 35 get the right camera. Short clips of a view like that will often come back empty.
+
+### A whole match refused (still open)
+
+Thirteen labeled clips from three matches were kept aside for one scoring at the end. During development I had seen how often lines were fitted on some of them, but not how accurate the map was. Nothing was changed after the scoring.
+
+| | Nine clips with a map |
+|---|---|
+| Typical error, per clip | 0.22 to 0.48 m |
+| Error of the worst 5%, per clip | 0.5 to 2.3 m |
+| Positions inside the stated range | 92 to 99.9% |
+| People found | 82 to 98% |
+| People given the right team | 82 to 100% |
+
+The other four got no map, because "the lines here do not fit a soccer pitch". They are four of the five clips from one match, and they show ordinary wide views with clear lines. A person would have no trouble with them. All six development clips got one, so this stayed hidden until now. I have not found the cause. A fix will need new unseen clips to prove it, since these have now been used.
+
+In one of the nine, the referee was never recognized as one, and people changed numbers 109 times in 15 seconds.
+
+### Teams in a very short clip (still open)
+
+In the last second and a half of the demo clip only two red shirts are clearly in view. The program takes the dark clothes of the referee and others for the second team. Over the full clip the teams come out right. The self-check uses the full clip, so it does not cover this.
+
+### Two dots for one player
+
+The detector sometimes draws a second box around someone. Each box started its own dot, and the two kept trading places. The program also allowed for far too large a jump between frames, because it used the camera's full error, which hardly changes from one frame to the next. Dropping the second boxes and allowing only for the wobble of the feet cut the number of times a dot changed identity from 46 to 26 per clip on average.
+
+### The same shirt in sun and in shade
+
+One pitch lay half in shadow, and a red shirt in the shade looks nothing like a red shirt in the sun. Teams were split by raw color, so players changed sides when they crossed the edge of the shadow. The program now judges each shirt by the light on the grass at the player's feet.
+
+Goalkeepers had a problem of their own. They wear a third color, so they were shown as referees. What gives a keeper away is standing at the end of the pitch their team defends, and the program was getting that end wrong, because someone seen for a moment counted as much as someone seen throughout. With both fixed, real referees are shown as referees 94% of the time, against 54% before.
 
 ### Things that look like a ball (still open)
 
