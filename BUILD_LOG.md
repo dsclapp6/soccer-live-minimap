@@ -64,7 +64,7 @@ That fix covered the full demo clip. Cut to its first 100 frames, the same clip 
 
 The program now tries 64 places a camera could stand, follows up the twelve best, and scores each on how much of its drawn lines lie on paint and how much of the paint it explains. Cameras on the pitch or at grass level are ruled out. If two clearly different cameras fit about equally well, or no frame's lines fit in the end, there is no map, and the video says so.
 
-### Good clips refused
+### Good clips refused (still open)
 
 The first version of that rule was too careful. It refused nine of 108 short pieces cut from the labeled matches, some of them eight seconds long, and even the simulated match. There were two causes.
 
@@ -72,7 +72,7 @@ Each camera was scored only on the frames it happened to fit. Two that shared no
 
 The places to follow up were also badly chosen. They were ranked by how much of the drawn lines lay on paint, and a camera zoomed in on one line does well at that. Most of the places were behind the goals, and saving the clip again was enough to lose the right one. They are now ranked by the full score.
 
-Of the 108 pieces, half a second to 15 seconds long, 106 now get a map. The worst is 1.2 m off and the typical one about 0.4 m. The other two are the first one and two seconds of one match. The demo clip's first 100 frames are still refused, and from 150 frames on it finds the right camera.
+Of the 108 pieces, half a second to 15 seconds long, 106 now get a map. The worst is 1.2 m off and the typical one about 0.4 m. The other two are the first one and two seconds of one match. The demo clip is harder. Cut into 73 pieces of half a second to seven seconds, 38 get no map, among them the first 100 frames. The other 35 get the right camera. Short clips of a view like that will often come back empty.
 
 ### Teams in a very short clip (still open)
 
