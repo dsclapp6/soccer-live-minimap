@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Every player, from above</title>
+<meta name="description" content="Drop in a soccer clip and watch every player land on a map of the pitch.">
+<meta name="theme-color" content="#eceeec">
+<meta property="og:title" content="Every player, from above">
+<meta property="og:description" content="Drop in a soccer clip and watch every player land on a map of the pitch.">
+<meta property="og:image" content="https://soccermap.darioushclapp.com/sample/poster.jpg">
+<link rel="canonical" href="https://soccermap.darioushclapp.com/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/worksans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Every player, from above.</h1>
+    <p>Drop in a soccer clip and drag between the camera and the map.</p>
+    <div class="act">
+      <label class="button main"><input type="file" id="pick" accept="video/*,.mp4,.mov,.m4v,.webm"><span>Map your clip</span></label>
+      <a class="button quiet" href="about.html">How it works</a>
+    </div>
+  </header>
+  <div id="view" tabindex="0" role="slider" aria-label="View, from the camera to straight above" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <canvas id="gl" aria-hidden="true"></canvas>
+    <canvas id="ink" aria-hidden="true"></canvas>
+    <video id="video" playsinline muted aria-hidden="true"></video>
+    <i class="grip" aria-hidden="true"></i>
+  </div>
+  <div id="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+  <p id="note" role="status" hidden></p>
+  <div class="more">
+    <button type="button" id="stop" class="quiet">Cancel</button>
+    <button type="button" id="here" class="quiet" hidden>Map from here</button>
+  </div>
+</main>
+<footer>
+  <a href="https://github.com/dsclapp6/soccer-live-minimap">GitHub</a>
+  <a href="about.html">About</a>
+  <a href="https://darioushclapp.com">darioushclapp.com</a>
+</footer>
+<noscript>This page needs JavaScript.</noscript>
+</body>
+</html>
