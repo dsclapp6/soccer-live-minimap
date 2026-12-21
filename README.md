@@ -54,13 +54,14 @@ A position uncertain by more than 1 m gets a hollow dot. Above 3 m it isn't draw
 
 | Test | Compared with | Result |
 |---|---|---|
-| The whole program on 13 unseen broadcast clips | Positions labeled by SoccerNet | Nine mapped, 0.22 to 0.48 m typical error per clip; four got no map |
+| The Python program on 13 unseen broadcast clips | Positions labeled by SoccerNet | Nine mapped, 0.22 to 0.48 m typical error per clip; four got no map |
+| The website on the first 10 seconds of the same 13 clips | Positions labeled by SoccerNet | Nine mapped, 0.18 to 0.62 m typical error per clip; four got no map |
 | Simulated pitch, lines in view | The exact answer | 0.02 m typical error, camera only |
 | Simulated pitch, no line in view | The exact answer | 0.02 m typical error, camera only |
 | Simulated pitch, feet misplaced by 2 pixels | The exact answer | 0.22 m typical, 0.91 m for the worst 5% |
 | Six broadcast clips used in development, player boxes given | Positions labeled by SoccerNet | 0.22 to 0.59 m typical error per clip |
 
-The 13 unseen clips, the first 15 seconds of each, were scored once, with the finished program finding the players itself. On the nine it mapped, it found 82 to 98% of the people, and the worst 5% of positions were at least 0.5 to 2.3 m off, depending on the clip. The six development clips are an easier test: the program was adjusted on them, and their player boxes came from the labels. The labels have errors of their own too.
+The Python program scored the 13 unseen clips once, on the first 15 seconds of each, after it was finished. It found the players itself. On the nine it mapped, it found 82 to 98% of the people, and the worst 5% of positions were at least 0.5 to 2.3 m off, depending on the clip. The six development clips are an easier test: the program was adjusted on them, and their player boxes came from the labels. The labels have errors of their own too.
 
 - **Artificial turf confuses it.** Its bright streaks look like painted lines. The four clips without a map are all from one stadium with such turf, and a fifth clip from there worked. On very short clips from there, a second or less, the map can even be wrong without saying so. The [build log](BUILD_LOG.md) has the fix that failed.
 - **The ball is the weakest part.** It is drawn only when the evidence is good: in 19% of the frames of the video above. On the labeled clips, the detector alone finds it in a little over half of the frames.
@@ -69,7 +70,7 @@ The 13 unseen clips, the first 15 seconds of each, were scored once, with the fi
 - **People beside the pitch can slip in.** In the clip above, some of those along the far touchline show up as hollow red dots.
 - **Close-ups get no map.** Neither do cameras that move along the touchline.
 - **It assumes a 105 by 68 m pitch.** Many grounds are a meter or two off that. A pitch of 100 by 64 m shifts positions by up to about 2 m, so unless you give the size with `--pitch`, the stated error includes 0.6 m for it.
-- **The scores are for the Python program.** The website uses the same method, rewritten in JavaScript in [`web/`](web/), and has not been scored on the labeled clips.
+- **Two versions, two scores.** The website is the same method rewritten in JavaScript, in [`web/`](web/). It has its own row in the table; the other rows and the figures in this list are for the Python program.
 
 ## The story
 

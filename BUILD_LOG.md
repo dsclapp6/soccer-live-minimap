@@ -124,6 +124,23 @@ The same test showed two more things.
 
 What is left to solve is telling two cameras apart when only the center of the pitch is in view, or saying plainly that they can't be.
 
+### A website without a score
+
+The website is a second program: the same method, written again in JavaScript. For a while only the Python one had been scored, so its figures said nothing certain about the page. I turned the labeled clips into MP4 files, gave them to the real page in Chrome one at a time, and scored its answers with the function `evaluate.py` uses. The page maps 10 seconds, the Python scores cover 15.
+
+| The 13 clips kept aside | Python, 15 s | Website, 10 s |
+|---|---|---|
+| Clips with a map | 9 | 9 |
+| Typical error, per clip | 0.22 to 0.48 m | 0.18 to 0.62 m |
+| Error of the worst 5%, per clip | 0.5 to 2.3 m | 0.5 to 7.8 m |
+| People found | 82 to 98% | 77 to 98% |
+
+Three of the four refusals are the same clips. The fourth differs: the website mapped one that Python refused, and refused one that Python mapped. Both are from the stadium with artificial turf. The one it mapped has the 0.62 m and the 7.8 m, and is one of the clips whose labels are partly wrong. Without it the worst figures are 0.54 and 1.9 m.
+
+On the 14 later clips the website also mapped 11. Ten were typically 0.25 to 0.72 m off and one 3.3 m. On the same 10 seconds of that one, Python is 3.2 m from the labels too, and the two programs put the same people 3 cm apart. It is another clip with wrong labels.
+
+The script that drives the browser is not in this repository.
+
 ### Teams in a very short clip (still open)
 
 In the last second and a half of the demo clip only two red shirts are clearly in view. The program takes the dark clothes of the referee and others for the second team. Over the full clip the teams come out right. The self-check uses the full clip, so it does not cover this.

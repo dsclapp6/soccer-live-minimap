@@ -38,8 +38,8 @@ async function load({ cpuOnly, sizes }) {
   ort.env.wasm.wasmPaths = { mjs: new URL(`ort/${engine}.glue.js`, import.meta.url).href };
   ort.env.wasm.numThreads = self.crossOriginIsolated && await canSplit() ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
   ort.env.logLevel = "error";
-  finder = await ort.InferenceSession.create(await a.arrayBuffer(), { executionProviders: [gpu ? "webgpu" : "wasm"] });
-  pitch = await ort.InferenceSession.create(await b.arrayBuffer(), { executionProviders: ["wasm"] });
+  finder = await ort.InferenceSession.create(await a.arrayBuffer(), { executionProviders: [gpu ? "webgpu" : "wasm"], logSeverityLevel: 3 });
+  pitch = await ort.InferenceSession.create(await b.arrayBuffer(), { executionProviders: ["wasm"], logSeverityLevel: 3 });
   if (gpu) await detect(new ImageData(64, 36));     // some graphics drivers load a network and then fail to run it
   return { gpu };
 }

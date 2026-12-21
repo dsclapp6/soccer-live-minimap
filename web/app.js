@@ -73,7 +73,7 @@ async function engine(cpuOnly = new URLSearchParams(location.search).has("cpu"))
   const net = new Thread();
   threads = { net, eyes: [], solver: null, gpu: false };
   try {
-    threads.gpu = (await net.ask({ job: "load", cpuOnly, sizes: FILES }, [], share => progress(0.05 * share, "Loading the networks."))).gpu;
+    threads.gpu = (await net.ask({ job: "load", cpuOnly, sizes: FILES }, [], share => progress(0.05 * share, "Loading the networks, about 30 MB."))).gpu;
   } catch (e) {
     quit();
     if (cpuOnly || e.message === "stopped") throw e;
@@ -119,7 +119,7 @@ async function run(start, seconds) {
     let done = 0, failed = null;
     const eye = i => eyes[Math.floor(i / RUN) % eyes.length];
     for (let i = 0; i < n && !mine.stop; i++) {
-      await grab(time(i));
+      try { await grab(time(i)); } catch (e) { if (i < 3) throw e; n = got.length = i; break; }       // the file breaks off here: map what came before
       if (!i && !pen.getImageData(0, 0, 1, 1).data[3]) throw new Error("unreadable");      // nothing drawn: the workers would reuse the last clip
       const [a, b, c] = await Promise.all([createImageBitmap(sheet), createImageBitmap(sheet), (i + 1) % RUN === 0 && eye(i + 1) !== eye(i) ? createImageBitmap(sheet) : null]);
       const one = (async () => {
@@ -153,7 +153,7 @@ async function run(start, seconds) {
     if (mine.stop || e.message === "stopped") return;
     mine.stop = true;
     if (e.message === "unreadable") return unreadable();
-    say(e.message === "short" ? "That part is too short. Start earlier in the clip." : "The mapping broke off. Reload the page to try again.");
+    say(e.message === "short" ? start ? "That part is too short. Start earlier in the clip." : "That clip is too short. Choose a longer one." : "The mapping broke off. Reload the page to try again.");
   } finally {
     if (job === mine) { job = null; document.body.classList.remove("busy"); $("bar").hidden = true; $("here").hidden = !src; }
   }
@@ -165,6 +165,7 @@ function show(r, crowd) {
   const good = r.shots.filter(s => s.S).reduce((n, s) => n + s.b - s.a, 0);
   const why = r.shots.find(s => !s.S)?.why;
   say(good ? "Drag to move between the camera and the map." : crowd < 3 || why === NO_PITCH ? "Film from higher up, with more of the pitch in view." : why === UNCLEAR ? "Film a moment with a penalty box or the center circle in view." : "Film a stretch with more of the pitch lines in view.");
+  if (video.error) video.load();                     // the end of a broken file stops the player
   video.currentTime = r.start; video.loop = false;
   video.play().catch(() => {});
   if (good) setTip(1, true);
