@@ -151,8 +151,8 @@ def check_real():
         near = min(rows, key=lambda q: np.hypot(float(q['x_m']) - x, float(q['y_m']) - y))
         far.append(np.hypot(float(near['x_m']) - x, float(near['y_m']) - y))
         assert near['who'] == who, f"{who} at {x:.0f}, {y:.0f} came out as {near['who']}"
-        # the map is drawn at 5.7 px per meter from (1301, 150)
-        dot = frame[round(150 + 5.7 * float(near['y_m'])), round(1301 + 5.7 * float(near['x_m']))].astype(int)
+        # the map is drawn at 5.7 px per meter from (1301, 150); look left of the middle, where one player has the ball
+        dot = frame[round(150 + 5.7 * float(near['y_m'])), round(1297 + 5.7 * float(near['x_m']))].astype(int)
         ink = {'team A': (60, 60, 235), 'team B': (235, 150, 40), 'referee': (40, 215, 245)}[who]
         assert np.abs(dot - ink).max() < 60, f'no {who} dot at {x:.0f}, {y:.0f} on the map, but color {dot}'
     print(f"real clip: {len(rows)} people mapped, the {len(FEET)} measured by hand are {np.median(far):.2f} m off typically, {max(far):.2f} m at worst")
