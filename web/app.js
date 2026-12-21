@@ -280,9 +280,9 @@ function unreadable() {
 async function sample() {
   const mine = picks;
   try {
-    const r = await (await fetch("sample/result.json")).json();
+    const [r, clip] = await Promise.all([fetch("sample/result.json").then(r => r.json()), fetch("sample/corner.mp4").then(r => r.blob())]);      // the whole clip: Safari won't play from a server that can't send parts of it
     if (mine !== picks) return;
-    video.loop = true; video.src = "sample/corner.mp4";
+    video.loop = true; video.src = URL.createObjectURL(clip);
     await video.play().catch(() => {});
     if (mine !== picks) return;
     result = r;
