@@ -120,6 +120,7 @@ async function run(start, seconds) {
     const eye = i => eyes[Math.floor(i / RUN) % eyes.length];
     for (let i = 0; i < n && !mine.stop; i++) {
       await grab(time(i));
+      if (!i && !pen.getImageData(0, 0, 1, 1).data[3]) throw new Error("unreadable");      // nothing drawn: the workers would reuse the last clip
       const [a, b, c] = await Promise.all([createImageBitmap(sheet), createImageBitmap(sheet), (i + 1) % RUN === 0 && eye(i + 1) !== eye(i) ? createImageBitmap(sheet) : null]);
       const one = (async () => {
         const found = await net.ask({ job: "detect", im: a }, [a]), withNet = i % every === 0;
