@@ -8,6 +8,8 @@ Left: the clip, with the pitch lines the program worked out drawn over the paint
 
 This is real output on a clip filmed from the stands. On 13 broadcast clips it had never seen, it mapped nine, typically 0.22 to 0.48 m off, and gave no map for the other four. The biggest limit: it needs a wide view with some pitch lines in it, from a camera that stays in one place.
 
+**Try it in your browser:** [soccermap.darioushclapp.com](https://soccermap.darioushclapp.com).
+
 ## How it works
 
 <p>
