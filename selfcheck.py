@@ -6,6 +6,8 @@ the lens distortion are for it to find. Then the players are followed across the
 
 Before that: the pitch against the laws of the game, views that must be refused, and the whole program on
 the real demo clip, where the map is compared with positions measured by hand.
+
+It leaves four of the simulated frames in out/synthetic.jpg. To refresh the picture in docs/, copy that file there.
 """
 import csv
 import shutil
@@ -280,7 +282,9 @@ def main():
     norm = undistorted()
     with ThreadPoolExecutor(2) as ex:
         frames = list(ex.map(lambda i: render(i, S[i], ground, crowd, norm), range(N)))
-    cv2.imwrite(str(Path(__file__).parent / 'docs' / 'synthetic.jpg'), np.vstack([np.hstack([frames[0], frames[70]]), np.hstack([frames[120], frames[-1]])]))
+    out = Path(__file__).parent / 'out'
+    out.mkdir(exist_ok=True)
+    cv2.imwrite(str(out / 'synthetic.jpg'), np.vstack([np.hstack([frames[0], frames[70]]), np.hstack([frames[120], frames[-1]])]))
     bx = [boxes(i, S[i])[0] for i in range(N)]
     tops, pngs, flows, marks = look(frames, bx)
     off = [np.linalg.norm(pitch.to_pitch(S[i], G, uv, SIZE) - X, axis=1) for i, (X, uv, _) in marks.items()]
