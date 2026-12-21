@@ -223,14 +223,14 @@ function aim(g, kps, ids, size) {
 
 /** The n likeliest camera positions, none close to another, and the frames to fit them on. From each place on a coarse
  *  grid the landmarks aim the camera and a quick search snaps it to the paint; how well it snaps ranks the place. */
-function starts(kps, tops, size, n = 8) {
+function starts(kps, tops, size, n = 12) {
   const all = [...kps.keys()].sort((a, b) => a - b), most = Math.max(...all.map(i => kps.get(i).px.length));
   let ids = all.filter(i => kps.get(i).px.length > 0.75 * most);                  // few that agree are often all wrong
   ids = [...new Set(Array.from({ length: 8 }, (_, k) => ids[Math.round(k * (ids.length - 1) / 7)]))];
   const few = ids.filter((_, k) => k % Math.max(1, Math.floor(ids.length / 2)) === 0).slice(0, 2);
   const grid = [10, 23, 45, 85].flatMap(d => [0, 0.25, 0.5, 0.75, 1].flatMap(x => [7, 14, 28].map(h => Float64Array.of(x * L, W + d, -h, 0))));
   for (const x of [-30, L + 30]) for (const y of [0.3, 0.7]) grid.push(Float64Array.of(x, y * W, -14, 0));
-  const rank = g => { const S = aim(g, kps, few, size); return [...S].reduce((t, [i, s]) => t + snap(s, g, unpack(tops[i], size), size, 1, 100)[1], 0) / S.size; };
+  const rank = g => match(g, new Map([...aim(g, kps, few, size)].map(([i, s]) => [i, snap(s, g, unpack(tops[i], size), size, 1)[0]])), tops, kps, size);
   const place = g => { const k = 40 / 12 / Math.max(30, Math.hypot(g[0] - L / 2, g[1] - W / 2)); return [g[0] * k, g[1] * k, 3 * Math.log(-g[2])]; };
   const out = [];
   for (const [, g] of grid.map(g => [rank(g), g]).sort((a, b) => b[0] - a[0]))
@@ -312,8 +312,10 @@ function mapsApart(a, b, size) {
 async function choose(tops, kps, size, tell) {
   const { tries, ids } = starts(kps, tops, size), found = [];
   for (const [g0, known] of tries) {
-    const c = await settle(g0, new Map(ids.filter((_, k) => k % 2 === 0).map(i => [i, known.get(i)])), tops, kps, size, tell);
-    if (possible(c.g) && c.g.every(Number.isFinite)) found.push({ ...c, q: match(c.g, c.known, tops, kps, size) });
+    const tried = ids.filter((_, k) => k % 2 === 0), c = await settle(g0, new Map(tried.map(i => [i, known.get(i)])), tops, kps, size, tell);
+    if (!possible(c.g) || !c.g.every(Number.isFinite)) continue;
+    for (const [i, s] of aim(c.g, kps, tried.filter(i => !c.known.has(i)), size)) c.known.set(i, snap(s, c.g, unpack(tops[i], size), size, 1)[0]);       // judge every camera on the same frames
+    found.push({ ...c, q: match(c.g, c.known, tops, kps, size) });
   }
   const best = found.reduce((a, b) => b.q > (a?.q ?? -1) ? b : a, null);
   if (!best || !(best.q >= LEAST)) return NO_FIT;
