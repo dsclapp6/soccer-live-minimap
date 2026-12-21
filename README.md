@@ -8,7 +8,7 @@ Left: the clip, with the pitch lines the program worked out drawn over the paint
 
 This is real output on a clip filmed from the stands. On 13 broadcast clips it had never seen, it mapped nine, typically 0.22 to 0.48 m off, and gave no map for the other four. The biggest limit: it needs a wide view with some pitch lines in it, from a camera that stays in one place.
 
-**Try it in your browser:** [soccermap.darioushclapp.com](https://soccermap.darioushclapp.com).
+**Try it in your browser: [soccermap.darioushclapp.com](https://soccermap.darioushclapp.com).** Drag between the camera's view and the map, then map 10 seconds of your own clip (5 on a phone).
 
 ## How it works
 
@@ -69,6 +69,7 @@ The 13 unseen clips, the first 15 seconds of each, were scored once, with the fi
 - **People beside the pitch can slip in.** In the clip above, some of those along the far touchline show up as hollow red dots.
 - **Close-ups get no map.** Neither do cameras that move along the touchline.
 - **It assumes a 105 by 68 m pitch.** Many grounds are a meter or two off that. A pitch of 100 by 64 m shifts positions by up to about 2 m, so unless you give the size with `--pitch`, the stated error includes 0.6 m for it.
+- **The scores are for the Python program.** The website uses the same method, rewritten in JavaScript in [`web/`](web/), and has not been scored on the labeled clips.
 
 ## The story
 
