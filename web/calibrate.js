@@ -1,6 +1,6 @@
 // The camera for every frame of a shot, with an honest uncertainty. The same method as calibrate.py.
 import { Cam, diag4, dice, inv4, L, lines, median, mul4, mulv, nudged, percentile, plus, solve, W } from "./pitch.js";
-import { homography, shrink } from "./vision.js";
+import { blur, homography, shrink } from "./vision.js";
 
 export const MODEL = lines();
 const PAINT_PX = 1, FLOW_PX = 0.7, CORR = 150, ROLL = 1.5 * Math.PI / 180;
@@ -8,7 +8,7 @@ const DRIFT = diag4([1.5e-4, 1.5e-4, 1e-4, 4e-4].map(v => v * v)), LOST = diag4(
 const E = 1e-5;                                                     // how far cameras are nudged for derivatives
 export const NO_PITCH = "Not enough of the pitch in view", NO_FIT = "The lines here do not fit a soccer pitch", UNCLEAR = "More than one camera position fits this view";
 const KEPT = 0.6;                                                   // share of a frame's match with the paint that has to survive the motion step
-const LEAST = 0.03, MARGIN = 0.5, APART = 3;                       // see choose(); the same as calibrate.py
+const LEAST = 0.1, MARGIN = 0.5, APART = 3;                       // see choose(); the same as calibrate.py
 
 /** Network output (240 patches x 4) -> pitch points X, their pixels uv and errors px; null if it makes no sense. */
 export function landmarks(out, size) {
@@ -124,6 +124,12 @@ export function unpack(p, size) {
   for (let k = 0; k < p.at.length; k++) sheet[p.at[k]] = p.v[k];
   drawn = p;
   return sheet;
+}
+
+/** The same picture without the turf's own texture. The fibers of artificial turf look like paint everywhere. */
+export function withoutTurf(p, size) {
+  const top = unpack(p, size), turf = blur(top.map(v => Math.min(v, 30)), ...size, Math.floor(size[0] / 15) >> 1);
+  return pack(top.map((v, i) => Math.max(v - 3 * turf[i], 0)));
 }
 
 /** Least squares over a chain of frames: A, b hold each frame, D, Q link it to the next. Two sweeps give the solution
@@ -450,6 +456,12 @@ async function chain(S, g, tops, flows, kps, size, reaches, tell, refit = []) {
  *  then so the caller can show progress. Returns g, S, cov, misfit, fitted per frame, or {why} when no camera can be trusted. */
 export async function calibrateShot(tops, flows, kps, size, tell = async () => {}) {
   if (!kps.size) return { why: NO_PITCH };
+  const c = await fitShot(tops, flows, kps, size, tell);
+  return c.why === NO_FIT ? fitShot(tops.map(t => withoutTurf(t, size)), flows, kps, size, tell) : c;
+}
+
+/** One attempt of calibrateShot(). */
+async function fitShot(tops, flows, kps, size, tell) {
   const n = tops.length, scale = size[0] / 1280, found = await choose(tops, kps, size, tell);
   if (typeof found === "string") return { why: found };
   const { g, known, top } = found;

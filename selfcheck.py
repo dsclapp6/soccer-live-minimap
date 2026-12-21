@@ -185,6 +185,17 @@ def check_refusals(pngs, flows, marks):
     assert calibrate.calibrate_shot(upside_down, flows[:39], {i: m for i, m in marks.items() if i < 40}, SIZE) == (None, calibrate.NO_FIT), 'fitted a pitch to something else'
 
 
+def check_turf():
+    """Streaky fibers all over the picture, as on artificial turf, can be told from paint, and a painted line stays."""
+    streaks = np.random.default_rng(4).normal(0, 1, (720, 1280)).astype(np.float32)
+    top = np.clip(cv2.blur(streaks, (25, 1)) * 60 + 4, 0, 45).astype(np.uint8)
+    line = np.zeros_like(top)
+    cv2.line(line, (100, 600), (1200, 250), 1, 5)
+    top[line > 0] = 80
+    kept = calibrate.unpack(calibrate.without_turf(calibrate.pack(cv2.imencode('.png', top)[1]), SIZE), SIZE) > 10
+    assert kept[line > 0].mean() > 0.95 and kept[line == 0].mean() < 0.02, f'turf still counts as paint: {kept[line == 0].mean():.0%} of it'
+
+
 def check_track():
     """Two players in the same kit run past each other half a meter apart, and neither is seen while they pass. Two more
     run side by side. Everyone keeps their number, in whatever order they are found."""
@@ -276,6 +287,7 @@ def check_people(frames, pngs, flows, marks, S):
 
 def main():
     check_pitch()
+    check_turf()
     check_track()
     S = truth()
     ground, crowd = textures()

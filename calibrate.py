@@ -20,7 +20,7 @@ LOST = np.array([0.05, 0.02, 0.01, 0.1])        # same, when tracking between tw
 ROLL = np.radians(1.5)                          # broadcast cameras are levelled
 NO_PITCH, NO_FIT, UNCLEAR = 'Not enough of the pitch in view', 'The lines here do not fit a soccer pitch', 'More than one camera position fits this view'
 KEPT = 0.6                                      # share of a frame's match with the paint that has to survive the motion step
-LEAST, MARGIN, APART = 0.03, 0.5, 3.0           # see choose(); set with evaluate.py --pieces on the development clips
+LEAST, MARGIN, APART = 0.1, 0.5, 3.0           # see choose(); set with evaluate.py --pieces on the development clips
 
 
 def grass_mask(img):
@@ -202,6 +202,14 @@ def unpack(packed, size):
     img = np.zeros(size[0] * size[1], np.uint8)
     img[packed[0]] = packed[1]
     return img.reshape(size[1], size[0])
+
+
+def without_turf(packed, size):
+    """The same picture without the turf's own texture. The fibers of artificial turf look like paint everywhere."""
+    top, w = unpack(packed, size), size[0] // 15 | 1
+    flat = np.maximum(top - 3 * cv2.blur(np.minimum(top, 30).astype(np.float32), (w, w)), 0).astype(np.uint8).ravel()
+    at = np.flatnonzero(flat).astype(np.int32)
+    return at, flat[at]
 
 
 def solve_chain(A, b, D, W):
@@ -515,7 +523,14 @@ def calibrate_shot(tops, flows, kps, size):
     Returns (dict(g, S, cov, support, misfit, fitted), ''), or (None, why) when no camera can be trusted."""
     if not kps:
         return None, NO_PITCH
-    n, tops, scale = len(tops), [pack(t) for t in tops], size[0] / 1280
+    tops = [pack(t) for t in tops]
+    c, why = fit_shot(tops, flows, kps, size)
+    return fit_shot([without_turf(t, size) for t in tops], flows, kps, size) if why == NO_FIT else (c, why)
+
+
+def fit_shot(tops, flows, kps, size):
+    """One attempt of calibrate_shot(), on packed paint pictures."""
+    n, scale = len(tops), size[0] / 1280
     kps = {i: (pitch.from_standard(X), uv, px) for i, (X, uv, px) in kps.items()}
     found = choose(tops, kps, size)
     if isinstance(found, str):
