@@ -19,6 +19,7 @@ DRIFT = np.array([1.5e-4, 1.5e-4, 1e-4, 4e-4])  # per-frame error of the motion 
 LOST = np.array([0.05, 0.02, 0.01, 0.1])        # same, when tracking between two frames failed
 ROLL = np.radians(1.5)                          # broadcast cameras are levelled
 NO_PITCH, NO_FIT, UNCLEAR = 'Not enough of the pitch in view', 'The lines here do not fit a soccer pitch', 'More than one camera position fits this view'
+KEPT = 0.6                                      # share of a frame's match with the paint that has to survive the motion step
 LEAST, MARGIN, APART = 0.03, 0.5, 3.0           # see choose(); set with evaluate.py --pieces on the development clips
 
 
@@ -520,6 +521,8 @@ def calibrate_shot(tops, flows, kps, size):
     if isinstance(found, str):
         return None, found
     g, known, top = found
+    support_of = lambda i, s, g: paint_terms(s, g, unpack(tops[i], size), size, int(5 * scale))[2]
+    before = {i: support_of(i, s, g) for i, s in known.items()}         # placed by the paint alone, before motion had a say
     S = np.full((n, 4), np.nan)
     for i, s in known.items():
         S[i] = s
@@ -532,6 +535,9 @@ def calibrate_shot(tops, flows, kps, size):
     S, g, cov, support, resid, seen, strain = chain(S, g, tops, flows, kps, size, (5, 5, 5))
     poor = mismatched(support, seen)
     lost = cut_off(poor, strain) | poor & (support < 0.25 * np.percentile(support, 80))
+    # one false motion reading can drag all the frames on one side of it off the lines, so hide what lies nearest to those
+    near = np.abs(np.arange(n)[:, None] - list(before)).argmin(1)
+    lost |= np.array([support_of(i, S[i], g) < KEPT * v for i, v in before.items()])[near]
     if not possible(g):
         return None, NO_FIT
     cov[lost] += np.eye(4) * 0.01                       # claim nothing there: positions 10 m and more uncertain

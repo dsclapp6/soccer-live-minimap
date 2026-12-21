@@ -20,6 +20,7 @@ import numpy as np
 
 import calibrate
 import detect
+import evaluate
 import minimap
 import people
 import pitch
@@ -104,6 +105,7 @@ def render(i, s, ground, crowd, norm, G=G):
 
 def check_pitch():
     """Every size here is written out from the laws of the game, not taken from the code under test."""
+    assert (pitch.L, pitch.W) == (105, 68), 'without --pitch the map is not the standard size'
     for size in ((105, 68), (100, 64), (105, 68)):
         pitch.resize(*size)
         l, w = size
@@ -138,6 +140,11 @@ def check_real():
         top = calibrate.paint_image(list(minimap.frames_of(CLIP, FRAME + 1))[FRAME], [])
         assert (top[:270] > 0).mean() < 1e-4 and (top[300:] > 0).sum() > 2000, 'paint in the stands, or none on the pitch'
         subprocess.run([sys.executable, 'minimap.py', str(cut)], cwd=Path(__file__).parent, check=True, stdout=subprocess.DEVNULL)
+        # half a second of it fits two cameras 5 m apart, and the first 100 frames once got a map 16 m off that claimed 0.6 m
+        d = minimap.first_pass(cut, None, cut.stem)
+        why = [minimap.calibrate_all(evaluate.piece(d, a, b))[0][2:] for a, b in ((440, 452), (0, 100))]
+        assert why[0] == (None, calibrate.UNCLEAR), 'did not notice that two cameras fit'
+        assert why[1][0] is None, 'mapped a view that fits several cameras'
         made = Path(__file__).parent / 'out'
         rows = [q for q in csv.DictReader(open(made / 'selfcheck.csv')) if int(q['frame']) == FRAME and q['who'] != 'ball']
         frame = list(minimap.frames_of(made / 'selfcheck.mp4'))[FRAME]
@@ -171,15 +178,44 @@ def look(frames, boxes):
 
 
 def check_refusals(pngs, flows, marks):
-    """Views that fit no camera, or more than one, must get no map."""
+    """Lines that are not a pitch must get no map."""
     upside_down = [cv2.imencode('.png', cv2.imdecode(p, 0)[::-1])[1] for p in pngs[:40]]
-    assert calibrate.calibrate_shot(upside_down, flows[:39], {i: m for i, m in marks.items() if i < 40}, SIZE)[0] is None, 'fitted a pitch to something else'
-    # the demo clip's first 100 frames once got a map 16 m off that claimed 0.6 m
-    frames = list(minimap.frames_of(CLIP, 100))
-    _, pngs, flows, marks = look(frames, [[]] * 100)
-    c, why = calibrate.calibrate_shot(pngs, flows, marks, (1920, 1080))
-    assert c is None, 'mapped a view that fits several cameras'
-    print(f'refused, as it should: {why!r}')
+    assert calibrate.calibrate_shot(upside_down, flows[:39], {i: m for i, m in marks.items() if i < 40}, SIZE) == (None, calibrate.NO_FIT), 'fitted a pitch to something else'
+
+
+def check_track():
+    """Two players in the same kit run past each other half a meter apart, and neither is seen while they pass. Two more
+    run side by side. Everyone keeps their number, in whatever order they are found."""
+    rng, fps, n = np.random.default_rng(3), 25, 100
+    dets, order = [], []
+    for i in range(n):
+        x = 6 * (i - n / 2) / fps
+        P = np.array([[50 + x, 20], [50 - x, 20.5], [50 + x, 40], [50 + x, 41.5]])
+        o = rng.permutation([2, 3] if abs(i - n / 2) < 6 else 4)
+        dets.append((P[o] + rng.normal(0, 0.05, (len(o), 2)), np.tile(np.eye(2) * 0.02, (len(o), 1, 1)), np.full(len(o), 0.9), np.full((len(o), 9), 50.0)))
+        order.append(o)
+    ids = people.track(dets, fps)
+    held = [{t for own, o in zip(ids, order) for t, k in zip(own, o) if k == who} for who in range(4)]
+    assert all(len(h) == 1 for h in held) and len(set.union(*held)) == 4, f'players swapped numbers: {held}'
+
+
+def check_motion(pngs, flows, marks, S, g):
+    """A false reading of the background motion between two frames: recover from it, or hide what it spoiled."""
+    k, feet = 21, np.stack(np.meshgrid(np.linspace(100, 1180, 8), np.linspace(350, 700, 5)), -1).reshape(-1, 2)
+    jump = lambda px: flows[:k] + [(flows[k][0], flows[k][1] + [px, 0])] + flows[k + 1:]
+    blurred = list(pngs)
+    blurred[k + 1] = cv2.imencode('.png', np.zeros(SIZE[::-1], np.uint8))[1]
+    c, why = calibrate.calibrate_shot(blurred, jump(45), {i: m for i, m in marks.items() if i < k}, SIZE)
+    assert c, why
+    off = [np.median(np.linalg.norm(minimap.place(c, i, feet, SIZE)[0] - pitch.to_pitch(S[i], g, feet, SIZE), axis=1)) for i in range(k + 2, len(pngs))]
+    assert np.median(off) < 0.8, f'one blurred frame put the frames after it {np.median(off):.1f} m off'
+    c, why = calibrate.calibrate_shot(pngs, jump(120), marks, SIZE)
+    shown = []
+    for i in range(len(pngs) if c else 0):
+        xy, says = minimap.place(c, i, feet, SIZE)
+        shown += list(np.linalg.norm(xy - pitch.to_pitch(S[i], g, feet, SIZE), axis=1)[says < minimap.HIDE])
+    assert np.percentile(shown or [0], 95) < 1.5, 'shows frames that a false motion reading dragged off the lines'
+    print(f'a false motion reading: {np.median(off):.2f} m off after it, and nothing wrong shown after a large one')
 
 
 def check_people(frames, pngs, flows, marks, S):
@@ -192,9 +228,12 @@ def check_people(frames, pngs, flows, marks, S):
     with ThreadPoolExecutor(2) as ex:
         second = list(ex.map(lambda i: render(i, S2[i], ground, crowd, norm, G2), range(n2)))
     _, pngs2, flows2, marks2 = look(second, [boxes(i, S2[i], G2)[0] for i in range(n2)])
+    check_motion(pngs2, flows2, marks2, S2, G2)
     none = np.zeros((0, 2)), np.zeros((0, 2))
-    for i in range(n2 - dark, n2):                                  # the end of the second shot shows something else
-        pngs2[i], flows2[i - 1] = cv2.imencode('.png', cv2.imdecode(pngs2[i], 0)[::-1])[1], none
+    still = np.stack(np.meshgrid(np.linspace(100, 1180, 12), np.linspace(100, 620, 8)), -1).reshape(-1, 2)
+    for i in range(n2 - dark, n2):                                  # the end of the second shot shows something else,
+        pngs2[i] = cv2.imencode('.png', cv2.imdecode(pngs2[i], 0)[::-1])[1]
+        flows2[i - 1] = (still, still) if i < n2 - dark // 2 else none      # first as if the camera still followed, then not
         marks2.pop(i, None)
     rng, gone = np.random.default_rng(5), 6
     real, found, ball, kick = [], [], [], []
@@ -235,6 +274,7 @@ def check_people(frames, pngs, flows, marks, S):
 
 def main():
     check_pitch()
+    check_track()
     S = truth()
     ground, crowd = textures()
     norm = undistorted()

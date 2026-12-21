@@ -64,6 +64,14 @@ That fix covered the full demo clip. Cut to its first 100 frames, the same clip 
 
 The program now tries 64 places a camera could stand, follows up the twelve best, and scores each on how much of its drawn lines lie on paint and how much of the paint it explains. Cameras on the pitch or at grass level are ruled out. If two clearly different cameras fit about equally well, or no frame's lines fit in the end, there is no map, and the video says so.
 
+### A self-check that missed a third of the faults
+
+To test the self-check, one line of the program was broken at a time, 23 times over. It missed seven. Some faults were in the test's own ruler: a pitch drawn 2 m too narrow matched a simulated match drawn with the same wrong size. Two "no map" cases passed for the wrong reason. Two faults in following people never showed, because the simulated players were too far apart. Each has a check of its own now.
+
+Writing one of them turned up a real fault. In the simulated match, a single false reading of the background motion, 90 pixels between two frames, dragged every frame before it off the lines. They were up to 3 m off, and the map still claimed 0.8 m. My first explanation, that the shared camera had moved, was wrong: the camera was fine. The fit had bent one half of the shot to agree with the false reading, and then counted those frames as held in place by it.
+
+Up to eight frames per shot are first placed by the paint alone. The program now checks that each of them still matches the paint at least 60% as well at the end. Around those that don't, the positions are hidden.
+
 ### Good clips refused (still open)
 
 The first version of that rule was too careful. It refused nine of 108 short pieces cut from the labeled matches, some of them eight seconds long, and even the simulated match. There were two causes.
