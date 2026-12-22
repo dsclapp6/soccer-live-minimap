@@ -3,6 +3,7 @@
     python evaluate.py path/to/SNGS-116 path/to/SNGS-120 ...             the whole program
     python evaluate.py --boxes path/to/SNGS-116 ...                      the camera alone: people as labeled, not as detected
     python evaluate.py --pieces path/to/SNGS-116 ...                     the clips cut to many short lengths
+    python evaluate.py --ball path/to/SNGS-116 ...                       the ball as the website shows it
 
 The clips are for testing only: nothing here was trained on them, and they are not part of this repository.
 """
@@ -16,6 +17,7 @@ from scipy.optimize import linear_sum_assignment
 import detect
 import minimap
 import pitch
+import replay
 from people import REFEREE, TEAM_A, TEAM_B
 
 
@@ -26,7 +28,7 @@ def truth(folder):
     """Per frame: people [(id, role, side, box, (x, y))] and the ball's box or None. x 0..105, y 0 (far) .. 68."""
     d = json.loads((Path(folder) / 'Labels-GameState.json').read_text())
     frame = {i['image_id']: int(Path(i['file_name']).stem) - 1 for i in d['images']}
-    out = [dict(people=[], ball=None, other=[]) for _ in frame]
+    out = [dict(people=[], ball=None, ball_xy=(np.nan, np.nan), other=[]) for _ in frame]
     for a in d['annotations']:
         if 'bbox_image' not in a:
             continue
@@ -35,7 +37,7 @@ def truth(folder):
         xy = (g['x_bottom_middle'] + 52.5, g['y_bottom_middle'] + 34) if g else (np.nan, np.nan)
         f = out[frame[a['image_id']]]
         if role == 'ball':
-            f['ball'] = box
+            f['ball'], f['ball_xy'] = box, xy
         elif role == 'other':
             f['other'].append(box)
         else:
@@ -125,6 +127,25 @@ def pieces(folders):
         print(f'{n} frames: {len(on)} of {len(e)} pieces got a map, {(on > 2).sum()} of them a wrong one' + (f', typically {np.median(on):.2f} m off, worst {on.max():.2f} m' if len(on) else ''))
 
 
+def ball_score(gt, d, shots):
+    """The ball as the website shows it (a path fitted over the whole shot): the share of
+    labeled frames where it is within 2 m of the label. Both are where the line of sight to the ball meets the grass,
+    as the labels are, so a ball in the air is judged where it appears to be. A frame without our ball is a miss."""
+    size, fps = d['size'], d['fps']
+    ours = np.full((len(gt), 2), np.nan)
+    for a, b, c, _ in shots:
+        if c is None:
+            continue
+        uv = minimap.ball_sightings(d, a, b, c)
+        ok = np.flatnonzero(np.isfinite(uv[:, 0]))
+        X, _ = replay.ball_path(c, ok, uv[ok], size, fps)
+        for j in np.flatnonzero(np.isfinite(X[:, 0])):
+            ours[a + j] = pitch.to_pitch(c['S'][j], c['g'], pitch.project(c['S'][j], c['g'], X[j:j + 1], size)[0], size)[0]
+    label = np.array([g['ball_xy'] for g in gt], float)
+    on = np.isfinite(label[:, 0])
+    return dict(ball_within_2m=np.mean(np.linalg.norm(ours[on] - label[on], axis=1) < 2), ball_shown=np.isfinite(ours[on, 0]).mean())
+
+
 def first_pass(folder):
     return minimap.first_pass(Path(folder) / 'img1' / '%06d.jpg', FRAMES, Path(folder).name)
 
@@ -134,6 +155,7 @@ def main():
     ap.add_argument('clips', nargs='+')
     ap.add_argument('--boxes', action='store_true')
     ap.add_argument('--pieces', action='store_true')
+    ap.add_argument('--ball', action='store_true')
     a = ap.parse_args()
     if a.pieces:
         return pieces(a.clips)
@@ -141,7 +163,9 @@ def main():
     for f in a.clips:
         d = first_pass(f)
         shots = minimap.calibrate_all(d)
-        if a.boxes:
+        if a.ball:
+            S.append(ball_score(truth(f), d, shots))
+        elif a.boxes:
             e, said = labeled_feet(truth(f), d, shots)
             S.append(dict(error_median=np.median(e), error_95=np.percentile(e, 95), inside=np.mean(e < 2 * said)) if len(e) else {})
         else:

@@ -1,6 +1,6 @@
-# Build log: Soccer Live Minimap
+# Build log: Soccer Map
 
-The story behind [Soccer Live Minimap](README.md): what I was after, how it ended up working, and what went wrong on the way.
+The story behind [Soccer Map](README.md): what I was after, how it ended up working, and what went wrong on the way.
 
 ## The idea
 
@@ -124,22 +124,28 @@ The same test showed two more things.
 
 What is left to solve is telling two cameras apart when only the center of the pitch is in view, or saying plainly that they can't be.
 
-### A website without a score
+### A website that was hard to watch
 
-The website is a second program: the same method, written again in JavaScript. For a while only the Python one had been scored, so its figures said nothing certain about the page. I turned the labeled clips into MP4 files, gave them to the real page in Chrome one at a time, and scored its answers with the function `evaluate.py` uses. The page maps 10 seconds, the Python scores cover 15.
+The first website ran the whole method in the browser, on a few seconds of video at a time. It worked, and it was unpleasant to look at. Each frame was judged alone, so a player missed for one frame vanished and came back, a box around a fan by the touchline became a dot for a moment, and the ball was missing more often than not. A coach given the page and three questions (follow one defender, say who had the ball, say whether the back line held) could answer none of them.
 
-| The 13 clips kept aside | Python, 15 s | Website, 10 s |
-|---|---|---|
-| Clips with a map | 9 | 9 |
-| Typical error, per clip | 0.22 to 0.48 m | 0.18 to 0.62 m |
-| Error of the worst 5%, per clip | 0.5 to 2.3 m | 0.5 to 7.8 m |
-| People found | 82 to 98% | 77 to 98% |
+So the page was rebuilt around results made beforehand, with the whole clip known. The new step, `replay.py`, does what a frame-by-frame program cannot. It drops tracks shorter than 0.8 seconds, joins a track that ends to one that starts nearby a little later, smooths each position with the frames on both sides, and fills gaps. A player is hidden only while the camera is not looking at where they should be, and fades out once. Each player keeps one team for the whole clip, decided by vote over every frame. On the corner clip this left 30 tracks, none of which blink.
 
-Three of the four refusals are the same clips. The fourth differs: the website mapped one that Python refused, and refused one that Python mapped. Both are from the stadium with artificial turf. The one it mapped has the 0.62 m and the 7.8 m, and is one of the clips whose labels are partly wrong. Without it the worst figures are 0.54 and 1.9 m.
+The browser version and its models are gone. The page now plays two clips with their maps, and every reading on it (who has the ball, a player's speed and distance, the back line) comes from those results.
 
-On the 14 later clips the website also mapped 11. Ten were typically 0.25 to 0.72 m off and one 3.3 m. On the same 10 seconds of that one, Python is 3.2 m from the labels too, and the two programs put the same people 3 cm apart. It is another clip with wrong labels.
+### Following the ball
 
-The script that drives the browser is not in this repository.
+The detector finds the ball in a little over half of the labeled frames, and a third of its guesses are something else. I measured four ways to do better, on 88 labeled balls:
+
+| Detector | Pieces per picture | Balls found, at one wrong guess per frame | Time per frame |
+|---|---|---|---|
+| D-FINE small (used before) | 2 | 56% | 117 ms |
+| D-FINE small | 6 | 59% | 146 ms |
+| D-FINE large | 6 | 59% | 309 ms |
+| RF-DETR small | 6 | 61% | 1015 ms |
+
+Larger ready-made models barely help. Training one on SoccerNet's ball labels might, but those labels are shared for research and testing, so nothing here is trained on them. I also tried a second look. With the whole clip known, the path says where the ball should be in a frame where it was not found, so the detector looked again at a 320-pixel square there, enlarged to twice the size. On the six development clips the share of frames with the ball within 2 m went from 55.8% to 56.6%, which is within the noise, so I took it out again. One development clip scores zero either way: the detector never sees its ball.
+
+The path itself is fitted over the whole shot. It is made of pieces where the ball rolls along the grass and pieces where it flies under gravity, joined where a player touches it. A ball in the air then has an estimated height, which the page shows with a shadow, and short stretches where nobody sees it are bridged. On the two website clips no stretch came out as a flight, so that part is untested on them. On the 13 unseen labeled clips the ball is within 2 m of the label in 28% of frames, or 40% on the nine with a map.
 
 ### Teams in a very short clip (still open)
 

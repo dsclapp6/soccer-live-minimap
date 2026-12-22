@@ -6,4 +6,4 @@ models/*.pt
 .DS_Store
 *.mp4
 !demo/*.mp4
-!web/sample/*.mp4
+!web/clips/*.mp4

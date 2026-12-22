@@ -1,4 +1,4 @@
-"""Draws the README's pictures from what minimap.py really computes on the demo clip.
+"""Draws the README's pictures and the website's four steps from what minimap.py really computes on the demo clip.
 
   .venv/bin/python docs/figures.py        (looks at every frame first, unless `minimap.py demo/corner.mp4` already did)
 """
@@ -147,6 +147,9 @@ def sheet(pics, phone, theme):
 if __name__ == '__main__':
     d, c, rows, balls = compute()
     pics = steps(d, c, rows, balls)
+    (ROOT / 'web/steps').mkdir(exist_ok=True)
+    for p, name in zip(pics, ('find', 'lines', 'camera', 'map')):
+        p.resize((640, 360), Image.LANCZOS).save(ROOT / f'web/steps/{name}.jpg', quality=82, optimize=True)
     for theme in THEMES:
         for phone in (False, True):
             sheet(pics, phone, theme)

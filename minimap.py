@@ -171,6 +171,16 @@ def likely_balls(cands, found, c, size):
             for q, ps, es in zip(cands, spot, edge)]
 
 
+def ball_sightings(d, a, b, c):
+    """The ball's pixel position in each frame of the shot a..b-1, or nan: one path through the likely candidates."""
+    size = d['size']
+
+    def shift(i, uv):
+        return pitch.rays_to_px(c['S'][i + 1], c['g'], pitch.px_to_rays(c['S'][i], c['g'], uv, size), size)[0]
+
+    return people.ball_path(likely_balls(d['ball'][a:b], d['people'][a:b], c, size), size, d['fps'], shift)
+
+
 def twins(B):
     """Which boxes are second guesses: they overlap a better-scored box too much to be another person."""
     I = np.array([detect.overlap(b, B) for b in B]).reshape(len(B), len(B))
@@ -220,11 +230,7 @@ def locate_people(d, shots):
                 rows[a + i].append((last_id + t, team[t], *q, sigma[i][j], kept[i][j]))
         last_id += max(seen, default=0)
 
-        def shift(i, uv):
-            d_ = pitch.px_to_rays(c['S'][i], c['g'], uv, size)
-            return pitch.rays_to_px(c['S'][i + 1], c['g'], d_, size)[0]
-
-        uv = people.ball_path(likely_balls(d['ball'][a:b], d['people'][a:b], c, size), size, fps, shift)
+        uv = ball_sightings(d, a, b, c)
         ok = np.isfinite(uv[:, 0])
         xy, sig = np.full((b - a, 2), np.nan), np.full(b - a, np.inf)
         for j in np.flatnonzero(ok):
