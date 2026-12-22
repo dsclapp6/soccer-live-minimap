@@ -48,7 +48,7 @@ This writes `out/corner.mp4`, and `out/corner.csv` with every position in meters
 
 ## The website
 
-The page in [`web/`](web/) plays results worked out beforehand by `make_demo.py`: the same program, run on two clips from Wikimedia Commons. It runs no model in the browser. I tried eight match clips from Commons with a license that allows this. These two are wide, sharp and mapped from start to end, one of open play from a high side camera and one of a corner filmed from the stands. One more mapped too, but it is filmed over the heads of a moving crowd. The rest are close-ups or swing too fast. Nothing on the page was corrected by hand.
+The page in [`web/`](web/) plays results worked out beforehand by `make_demo.py`: the same program, run on two clips from Wikimedia Commons. It runs no model in the browser. I tried eight match clips from Commons with a license that allows this. These two are wide, sharp and mapped from start to end, one of open play from a high side camera and one of a corner filmed from the stands. One more mapped too, but it is filmed over the heads of a moving crowd. The rest are close-ups or swing too fast. Nothing on the page was corrected by hand. In tests in Chrome, WebKit (Safari's engine) and Firefox, at 1280 and 390 pixels wide, both clips played to the end with every screen refresh drawn, at 60 frames per second (120 in Firefox).
 
 ## Accuracy and limits
 
