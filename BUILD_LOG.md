@@ -183,3 +183,11 @@ A score on your own test pictures can improve while the real thing gets worse. T
 The numbers on the page run past eleven. I checked whether people were being counted twice: no team ever has more than eleven on screen at once. A player who walks out of the picture gets a new number on the way back in, and one red player probably changes number in a crowd at 0:10. The page now says both.
 
 Following a player on the finished page showed a second gray dot where only one referee was in the picture. A second box low on Red 3 had missed the shirt, so the program took it for a referee and carried it along for almost four seconds. The two tracks were 2.5 m apart on the map, too far for the rule that joins doubles. `replay.py` now drops a "referee" who stays within 3 m of one player the whole time, and that track is gone from the clip.
+
+## Painting on the grass
+
+The map had the interesting part and the footage only had rings. To paint on the footage, the page has to know where the pitch lies in every frame. The players give that for free: each has a place in the picture and a place on the pitch, and at least 14 are in view at any time. The mapping they give is within a pixel of their feet. The first version painted on a transparent layer over the video, and it ran a frame ahead of the players when the camera moved, which left green ghosts beside them. The layer now draws the film frame and the paint together, so they can't come apart.
+
+A test in Safari's engine caught the offside line jumping onto the goal line. When a player enters or leaves between two frames, their position is empty for a moment, and the page read it as 0 meters. Seven jumps in the clip came down to one, which is right: play moves into the other half and the other team's line is drawn.
+
+The same visitor test showed that nobody could tell what the painted grass meant. The page now says it in one sentence under the buttons, for whichever view is on, and players are easier to click.

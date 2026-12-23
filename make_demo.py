@@ -18,6 +18,7 @@ import imageio_ffmpeg
 import numpy as np
 
 import calibrate
+import ground
 import minimap
 import pitch
 import replay
@@ -178,6 +179,7 @@ def make(name):
                 owner=owner.tolist(),
                 view=[None if q is None else dm(simplify(q)) for q in view])
     WEB.mkdir(parents=True, exist_ok=True)
+    clip['ground'] = ground.rows(ground.solve(clip)[0])   # lets the page paint on the grass
     (WEB / f'{name}.json').write_text(json.dumps(clip, separators=(',', ':')))
     for_web(cut, name)
     shown = np.isfinite(ball[:, 0])

@@ -12,9 +12,8 @@ Changed: cut, resized, drawn over.
 
 This project has no connection to the teams or clubs shown.
 
-font.woff2: Schibsted Grotesk, Copyright 2023 The Schibsted-Grotesk Project Authors
-(https://github.com/schibsted/schibsted-grotesk), SIL Open Font License 1.1. Changed: reduced to the characters
-this site uses. The text of the license follows.
+font.woff2: Mona Sans, Copyright 2022 The Mona Sans Project Authors
+(https://github.com/github/mona-sans), SIL Open Font License 1.1. The Latin part, as Google Fonts serves it. The text of the license follows.
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007

@@ -2,9 +2,9 @@
 
 Finds the players and the ball in match footage from a high camera on the side of the pitch, and shows where they are on a map of the pitch, in meters.
 
-**See it on a clip: [soccermap.darioushclapp.com](https://soccermap.darioushclapp.com).** Click a player to follow them, see who has the ball, and switch on each team's back line or shape.
+**See it on a clip: [soccermap.darioushclapp.com](https://soccermap.darioushclapp.com).** The grass is painted in the color of the team that would reach each spot first. You can also lay the offside line and each team's shape on the footage, follow a player, and see who has the ball.
 
-<a href="https://soccermap.darioushclapp.com"><img src="docs/page.jpg" alt="The website. On the left, match footage with a colored ring at each player's feet. On the right, a map of the pitch with a dot for each of them." width="100%"></a>
+<a href="https://soccermap.darioushclapp.com"><img src="docs/page.jpg" alt="The website. On the left, match footage with the grass painted in the color of the team that would reach it first. On the right, the same on a map of the pitch, with a dot for each player." width="100%"></a>
 
 ## How it works
 
@@ -50,6 +50,8 @@ This writes `out/corner.mp4`, and `out/corner.csv` with every position in meters
 
 The page in [`web/`](web/) plays results worked out beforehand by `make_demo.py`: the same program, run on a clip from Wikimedia Commons. It runs no model in the browser. I tried eight match clips from Commons with a license that allows this. This one, open play from a high side camera, is wide, sharp and mapped from start to end. A corner filmed from the stands was on the page too, and I took it off: from that low angle the far touchline's spectators passed for players, the rings sat below the feet, and the ball was missing for the kick itself. The rest are close-ups, swing too fast or are filmed over the heads of a moving crowd. Each team is drawn in its own shirt color, read from the footage, and people who stay more than a meter off the pitch are left out. I checked 24 evenly spaced frames by eye and found two faults: a player named on the ball while it ran two steps ahead of him, and a label cut off at the edge of the picture, since fixed. Nothing on the page was corrected by hand. In tests in Chrome, WebKit (Safari's engine) and Firefox, at 1280 and 390 pixels wide, the clip played to the end with every screen refresh drawn, at 60 frames per second (120 in Firefox).
 
+**Painting on the grass.** `ground.py` works out where the pitch lies in every frame, from the players' feet in the picture and on the map. The feet end up 0.8 pixels from that mapping (95% within 2.8) in a picture 960 pixels wide. The page then paints with WebGL, only where the footage is grass-colored, so players stay on top. "Reach first" means running at 7 m/s from where the player will be in 0.7 seconds at the current speed. It is a common simple model, and it doesn't know about fatigue, body direction or skill.
+
 ## Accuracy and limits
 
 | Test | Compared with | Result |
@@ -84,7 +86,7 @@ The [build log](BUILD_LOG.md) tells how it came together, including a network th
 - [D-FINE](https://github.com/Peterande/D-FINE) small (Apache 2.0) finds people and the ball. `models/detector.onnx` is its published model, [converted](https://huggingface.co/ustc-community/dfine-small-obj2coco) to ONNX with the outputs cut down to those two.
 - [ONNX Runtime](https://onnxruntime.ai) (MIT), [OpenCV](https://opencv.org) (Apache 2.0), [NumPy](https://numpy.org) and [SciPy](https://scipy.org) (BSD), [Pillow](https://python-pillow.github.io) (MIT-CMU), [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) (BSD) for cutting the website's clips. Training also uses [PyTorch](https://pytorch.org) (BSD).
 - [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate) labels, for testing only. Nothing was trained on them and none are included.
-- The website's font is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) (SIL Open Font License).
+- The website's font is [Mona Sans](https://github.com/github/mona-sans) (SIL Open Font License).
 
 **Footage:**
 

@@ -1,5 +1,6 @@
 // Plays a clip with its tracks, worked out beforehand by make_demo.py, on the footage and on a map of the pitch.
 import { makePlayer } from "./player.js";
+import { makeGrass, project } from "./grass.js";
 
 const CLIPS = [
   { name: "attack", title: "Open play" },
@@ -12,9 +13,9 @@ const ink = css.getPropertyValue("--ink").trim();
 const COLOR = { [REF]: css.getPropertyValue("--ref").trim(), 3: "#b8bdbf" };
 const SMALL = matchMedia("(max-width: 56rem)");       // phones: the footage is cropped to follow the play
 const $ = (id) => document.getElementById(id);
-const video = $("video"), over = $("over"), map = $("map"), strip = $("strip"), follow = $("follow");
+const video = $("video"), over = $("over"), map = $("map"), strip = $("strip"), follow = $("follow"), grass = $("grass"), paint = makeGrass(grass);
 
-let clip = null, chosen = null, shape = "none";
+let clip = null, chosen = null, shape = "space";
 
 // Values at a fractional frame: straight between the two frames around it, or the nearer one if a side is missing.
 function at(arr, f) {
@@ -57,7 +58,7 @@ const toMap = (s, x, y) => [(x / 10 + MARGIN) * s, (y / 10 + MARGIN) * s];
 
 function drawPitch(g, s) {
   const [L, W] = clip.pitch;
-  g.strokeStyle = "#fff"; g.lineWidth = Math.max(1, s * 0.15);
+  g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = Math.max(1, s * 0.15);
   const P = (x, y) => [(x + MARGIN) * s, (y + MARGIN) * s];
   const rect = (x0, y0, x1, y1) => { const [a, b] = P(x0, y0), [c, d] = P(x1, y1); g.strokeRect(a, b, c - a, d - b); };
   rect(0, 0, L, W);
@@ -95,14 +96,14 @@ function hull(pts) {                                  // convex hull, Andrew's m
 const pan = { x: 0, f: -9 };
 function followPlay(pts, ball, f) {
   const wide = $("stage").clientWidth, shown = video.getBoundingClientRect().width;
-  if (!SMALL.matches || shown <= wide + 1) { pan.f = -9; video.style.transform = over.style.transform = ""; return; }
+  if (!SMALL.matches || shown <= wide + 1) { pan.f = -9; video.style.transform = over.style.transform = grass.style.transform = ""; return; }
   const p = chosen != null && pts.find((q) => q.p.id === chosen && q.u != null);
   const us = pts.filter((q) => q.u != null).map((q) => q.u);
   const aim = p ? p.u : ball.u != null ? ball.u : us.length ? us.reduce((m, u) => m + u / us.length, 0) : clip.size[0] / 2;
   const want = Math.min(0, Math.max(wide - shown, wide / 2 - aim / clip.size[0] * shown));
   pan.x = Math.abs(f - pan.f) > 2 ? want : pan.x + (want - pan.x) * 0.08;   // a jump (seek) moves at once
   pan.f = f;
-  video.style.transform = over.style.transform = `translateX(${pan.x.toFixed(1)}px)`;
+  video.style.transform = over.style.transform = grass.style.transform = `translateX(${pan.x.toFixed(1)}px)`;
 }
 
 function draw(t) {
@@ -110,24 +111,69 @@ function draw(t) {
   const f = Math.min(t * clip.fps, clip.frames - 1.001), i = Math.round(f);
   const pts = [];
   for (const p of clip.people) {
-    const a = at(p.a, f);
-    if (!a) continue;
-    pts.push({ p, team: p.team, a, x: at(p.x, f), y: at(p.y, f), u: at(p.u, f), v: at(p.v, f), h: at(p.h, f) });
+    const a = at(p.a, f), x = at(p.x, f);
+    if (!a || x == null) continue;                    // between two frames, someone just coming or going has no place yet
+    pts.push({ p, team: p.team, a, x, y: at(p.y, f), u: at(p.u, f), v: at(p.v, f), h: at(p.h, f) });
   }
   const b = clip.ball, ball = { x: at(b.x, f), y: at(b.y, f), z: at(b.z, f), u: at(b.u, f), v: at(b.v, f), gu: at(b.gu, f), gv: at(b.gv, f), seen: b.seen[i] };
   const owner = clip.owner[i];
   followPlay(pts, ball, f);
-  drawMap(f, pts, ball, owner);
-  drawOver(pts, ball, owner);
+  const field = pts.filter((q) => q.team === A || q.team === B), movers = field.map((q) => moving(q, f));
+  const last = shape === "line" ? offside(field, ball) : null;
+  drawMap(f, pts, ball, owner, movers, last);
+  if (paint) { fit(grass); paint(video, { ground: clip.ground[Math.floor(f)].map((v, k) => v + (clip.ground[Math.floor(f) + 1][k] - v) * (f % 1)), players: movers, colors: [COLOR[A], COLOR[B]], pitch: clip.pitch, space: shape === "space", offside: last?.x }); }
+  drawOver(pts, ball, owner, f, field);
   drawStrip(t);
   readings(i, pts, ball, owner);
 }
 
+// Where a player is and how fast they move, in meters: the speed is taken over 0.8 seconds around now.
+function moving(q, f) {
+  const k = clip.fps * 0.4, a = Math.max(0, f - k), b = Math.min(clip.frames - 1.001, f + k), p = q.p;
+  const x0 = at(p.x, a), x1 = at(p.x, b), known = x0 != null && x1 != null, d = (b - a) / clip.fps * 10;
+  return { x: q.x / 10, y: q.y / 10, vx: known ? (x1 - x0) / d : 0, vy: known ? (at(p.y, b) - at(p.y, a)) / d : 0, team: q.team, late: 1.2 * (1 - q.a) };
+}
+
+// The offside line of the team defending the half where the players are: its deepest outfield player, or the ball if that is deeper.
+function defending(field) {
+  const goal = field.reduce((m, q) => m + q.x / field.length, 0) < clip.pitch[0] * 5 ? 0 : clip.pitch[0];
+  return field.length ? { goal, team: [A, B].find((t) => clip.defends[t] === goal) } : {};
+}
+function offside(field, ball) {
+  const { goal, team } = defending(field), line = team == null ? [] : backLine(team, field);
+  if (!line.length) return null;
+  const xs = line.map((q) => q.x / 10).concat(ball.x == null ? [] : ball.x / 10);
+  return { x: goal === 0 ? Math.min(...xs) : Math.max(...xs), team };
+}
+
+// Who would reach each 2 m square in view first; the same rule as in grass.js.
+const small = document.createElement("canvas");
+function drawSpace(g, s, movers, view) {
+  const [L, W] = clip.pitch, w = Math.ceil(L / 2), h = Math.ceil(W / 2), one = rgb(COLOR[A]), two = rgb(COLOR[B]);
+  small.width = w; small.height = h;
+  const c = small.getContext("2d"), area = new Path2D(), img = c.createImageData(w, h);
+  for (let k = 0; k < view.length; k += 2) area.lineTo(view[k] / 20, view[k + 1] / 20);
+  let mine = 0, all = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let a = 99, b = 99;
+    for (const p of movers) {
+      const t = Math.hypot(p.x + p.vx * 0.7 - x * 2 - 1, p.y + p.vy * 0.7 - y * 2 - 1) / 7 + p.late;
+      if (p.team === A) { if (t < a) a = t; } else if (t < b) b = t;
+    }
+    const j = (y * w + x) * 4, inView = c.isPointInPath(area, x + 0.5, y + 0.5);
+    if (inView) { all++; if (a < b) mine++; }
+    img.data.set([...(a < b ? one : two), inView ? 135 : 0], j);
+  }
+  c.putImageData(img, 0, 0);
+  g.drawImage(small, MARGIN * s, MARGIN * s, w * 2 * s, h * 2 * s);
+  return all ? mine / all : null;
+}
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
 // A light shirt color is outlined in black so it shows on white and on grass.
 const light = (hex) => { const n = parseInt(hex.slice(1), 16); return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255) > 200; };
-const edge = (team) => (light(COLOR[team]) ? ink : COLOR[team]);
-
-function drawMap(f, pts, ball, owner) {
+let share = null;
+function drawMap(f, pts, ball, owner, movers, last) {
   fit(map);
   const s = map.width / (clip.pitch[0] + 2 * MARGIN), g = map.getContext("2d");
   g.fillStyle = css.getPropertyValue("--pitch"); g.fillRect(0, 0, map.width, map.height);
@@ -137,22 +183,24 @@ function drawMap(f, pts, ball, owner) {
     for (let k = 0; k < view.length; k += 2) g.lineTo(...toMap(s, view[k], view[k + 1]));
     g.fill();
   }
+  share = shape === "space" && view ? drawSpace(g, s, movers, view) : null;
   drawPitch(g, s);
   const field = pts.filter((q) => q.team === A || q.team === B);
-  if (shape !== "none") {
+  if (last) { g.fillStyle = "#ffdb1a"; g.fillRect((last.x + MARGIN) * s - 1, MARGIN * s, Math.max(2, s * 0.3), clip.pitch[1] * s); }
+  if (shape === "hull" || shape === "line") {
     for (const team of [A, B]) {
       const line = shape === "hull" ? hull(outfield(team, field)) : backLine(team, field);
       if (line.length < 2) continue;
       g.beginPath();
       for (const q of line) g.lineTo(...toMap(s, q.x, q.y));
-      g.strokeStyle = edge(team); g.lineWidth = Math.max(1.5, s * 0.25);
+      g.strokeStyle = COLOR[team]; g.lineWidth = Math.max(1.5, s * 0.25);
       if (shape === "hull") { g.closePath(); g.globalAlpha = 0.12; g.fillStyle = g.strokeStyle; g.fill(); g.globalAlpha = 1; }
       g.stroke();
     }
   }
   if (chosen != null) {                               // the trail of the player you follow
     const p = clip.byId.get(chosen);
-    g.beginPath(); g.strokeStyle = edge(p.team); g.lineWidth = Math.max(1.5, s * 0.3); g.globalAlpha = 0.6;
+    g.beginPath(); g.strokeStyle = COLOR[p.team]; g.lineWidth = Math.max(1.5, s * 0.3); g.globalAlpha = 0.6;
     for (let k = Math.max(0, Math.floor(f - TRAIL * clip.fps)); k <= f; k++) {
       if (p.x[k] == null) { g.stroke(); g.beginPath(); continue; }
       g.lineTo(...toMap(s, p.x[k], p.y[k]));
@@ -166,7 +214,7 @@ function drawMap(f, pts, ball, owner) {
     g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = COLOR[q.team]; g.fill();
     g.lineWidth = Math.max(1, s * 0.15); g.strokeStyle = light(COLOR[q.team]) ? ink : "#fff"; g.stroke();
     if (q.p.id === chosen || q.p.id === owner) {
-      g.beginPath(); g.arc(x, y, r * 1.9, 0, 7); g.strokeStyle = ink; g.lineWidth = q.p.id === chosen ? 2.5 : 1.5;
+      g.beginPath(); g.arc(x, y, r * 1.9, 0, 7); g.strokeStyle = "#fff"; g.lineWidth = q.p.id === chosen ? 2.5 : 1.5;
       g.setLineDash(q.p.id === chosen ? [] : [3, 3]); g.stroke(); g.setLineDash([]);
     }
   }
@@ -182,10 +230,16 @@ function drawMap(f, pts, ball, owner) {
   }
 }
 
-function drawOver(pts, ball, owner) {
+function drawOver(pts, ball, owner, f, field) {
   fit(over);
   const g = over.getContext("2d"), k = over.width / clip.size[0], dpr = devicePixelRatio || 1, labels = [];
   g.clearRect(0, 0, over.width, over.height);
+  if (shape === "hull") for (const team of [A, B]) {   // the team's outline, laid on the grass
+    const m = clip.ground[Math.round(f)];
+    g.beginPath();
+    for (const q of hull(outfield(team, field))) { const [u, v] = project(m, q.x / 10, q.y / 10); g.lineTo(u * over.width, v * over.width); }
+    g.closePath(); g.strokeStyle = g.fillStyle = COLOR[team]; g.lineWidth = 2 * dpr; g.stroke(); g.globalAlpha = 0.18; g.fill(); g.globalAlpha = 1;
+  }
   for (const q of pts) {
     if (q.u == null) continue;
     const w = Math.max(5, (q.h || 40) * 0.28) * k, mine = q.p.id === chosen;
@@ -197,7 +251,7 @@ function drawOver(pts, ball, owner) {
     else if (q.p.id === owner) labels.push({ q, text: `${q.p.label}, on the ball` });
   }
   // Labels above the heads; one that would cover another moves up until it does not.
-  g.globalAlpha = 1; g.font = `600 ${13 * dpr}px Schibsted, sans-serif`; g.textAlign = "center"; g.textBaseline = "alphabetic";
+  g.globalAlpha = 1; g.font = `600 ${13 * dpr}px Mona, sans-serif`; g.textAlign = "center"; g.textBaseline = "alphabetic";
   const placed = [], tall = 17 * dpr;
   for (const { q, text } of labels) {
     const half = g.measureText(text).width / 2 + 4 * dpr, x = Math.min(Math.max(q.u * k, half), over.width - half);
@@ -225,41 +279,42 @@ function drawStrip(t) {
   const g = strip.getContext("2d"), n = clip.frames;
   if (fit(strip) || stripFor !== clip) {
     stripFor = clip;
-    g.fillStyle = css.getPropertyValue("--shade"); g.fillRect(0, 0, strip.width, strip.height);
+    g.fillStyle = getComputedStyle(strip).getPropertyValue("--shade"); g.fillRect(0, 0, strip.width, strip.height);
     for (let i = 0; i < n; i++) {
       const p = clip.byId.get(clip.owner[i]);
       if (!p || p.team > B) continue;
       g.fillStyle = COLOR[p.team];
       g.fillRect(Math.floor(i / n * strip.width), 0, Math.ceil(strip.width / n) + 1, strip.height);
-      if (light(COLOR[p.team])) {                     // a white team's spells get a dark edge to show on the bar
-        g.fillStyle = ink; const dpr = devicePixelRatio || 1;
-        g.fillRect(Math.floor(i / n * strip.width), 0, Math.ceil(strip.width / n) + 1, dpr);
-        g.fillRect(Math.floor(i / n * strip.width), strip.height - dpr, Math.ceil(strip.width / n) + 1, dpr);
-      }
     }
     strip.base = strip.base || document.createElement("canvas");
     strip.base.width = strip.width; strip.base.height = strip.height;
     strip.base.getContext("2d").drawImage(strip, 0, 0);
   } else g.drawImage(strip.base, 0, 0);
   const dpr = devicePixelRatio || 1, x = Math.round(t * clip.fps / n * strip.width);
-  g.fillStyle = ink; g.fillRect(x - dpr, 0, 2 * dpr, strip.height);
+  g.fillStyle = css.getPropertyValue("--bright"); g.fillRect(x - 1.5 * dpr, 0, 3 * dpr, strip.height);
 }
 
+const SAYS = {
+  space: (a, b) => `The grass is painted ${a.toLowerCase()} or ${b.toLowerCase()}, for the team that would reach each spot first from where its players are and how they are moving. Watch a pass open up space.`,
+  line: () => "The yellow line runs through the deepest defender, or the ball when it is deeper. Treat a close one as undecided.",
+  hull: () => "Each outline runs around a team's outfield players. A tight shape leaves few gaps to pass through.",
+  none: () => "A ring marks each player, in the color of their team.",
+};
 let shownText = {};
 function say(id, text) { if (shownText[id] !== text) { $(id).textContent = text; shownText[id] = text; } }
 
 function readings(i, pts, ball, owner) {
   const z = (ball.z || 0) / 10;
+  say("now", SAYS[shape](clip.teams[A], clip.teams[B]));
   say("owner", owner >= 0 && clip.byId.has(owner) ? clip.byId.get(owner).label
     : ball.x == null ? "Ball not in view" : z > 1.5 ? `Nobody, ball ${z.toFixed(1)} m up` : "Nobody");
   // The back line of the team defending the half where the players are: how far apart its deepest and highest are.
   const field = pts.filter((q) => q.team === A || q.team === B);
-  const middle = field.reduce((m, q) => m + q.x / field.length, 0);
-  const goal = !field.length ? null : middle < clip.pitch[0] * 5 ? 0 : clip.pitch[0] * 10;
-  const team = [A, B].find((t) => clip.defends[t] * 10 === goal);
+  const { goal: end, team } = defending(field), goal = end * 10;
   const line = team == null ? [] : backLine(team, field), depth = line.map((q) => Math.abs(q.x - goal) / 10);
   say("line-who", team == null ? "Back line" : `${clip.teams[team]} back line`);
   say("line", line.length ? `${(Math.max(...depth) - Math.min(...depth)).toFixed(1)} m deep, ${Math.round(Math.min(...depth))} m from goal` : "Not all four in view");
+  say("space", share == null ? "Choose “Space”" : `${clip.teams[A]} ${Math.round(share * 100)}%, ${clip.teams[B]} ${Math.round(100 - share * 100)}%`);
   const p = chosen != null && clip.byId.get(chosen);
   say("who", p ? `Following ${p.label}` : "Following");
   if (!p) { say("speed", "Click a player"); say("run", "–"); return; }
@@ -295,7 +350,7 @@ over.addEventListener("click", (e) => {
     const u = at(p.u, f), v = at(p.v, f), h = at(p.h, f) || 40;
     if (u == null) return null;
     const d = Math.hypot((x - u) / (h * 0.6), (y - (v - h / 2)) / h);
-    return d < (SMALL.matches ? 1.8 : 1) ? d : null;
+    return d < 1.8 ? d : null;
   }));
 });
 
@@ -303,7 +358,7 @@ map.addEventListener("click", (e) => {
   if (!clip) return;
   const r = map.getBoundingClientRect(), s = r.width / (clip.pitch[0] + 2 * MARGIN), f = player.time * clip.fps;
   const x = ((e.clientX - r.left) / s - MARGIN) * 10, y = ((e.clientY - r.top) / s - MARGIN) * 10;
-  pick(nearest(f, (p) => { const d = Math.hypot(at(p.x, f) - x, at(p.y, f) - y); return d < (SMALL.matches ? 70 : 40) ? d : null; }));
+  pick(nearest(f, (p) => { const d = Math.hypot(at(p.x, f) - x, at(p.y, f) - y); return d < 70 ? d : null; }));
 });
 
 strip.addEventListener("click", (e) => {
