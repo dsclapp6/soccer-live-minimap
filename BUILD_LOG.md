@@ -181,3 +181,5 @@ The program followed a small round object beside the far touchline for most of t
 A score on your own test pictures can improve while the real thing gets worse. The only way to notice was to keep a few real clips beside the drawn ones and measure both every time.
 
 The numbers on the page run past eleven. I checked whether people were being counted twice: no team ever has more than eleven on screen at once. A player who walks out of the picture gets a new number on the way back in, and one red player probably changes number in a crowd at 0:10. The page now says both.
+
+Following a player on the finished page showed a second gray dot where only one referee was in the picture. A second box low on Red 3 had missed the shirt, so the program took it for a referee and carried it along for almost four seconds. The two tracks were 2.5 m apart on the map, too far for the rule that joins doubles. `replay.py` now drops a "referee" who stays within 3 m of one player the whole time, and that track is gone from the clip.

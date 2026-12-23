@@ -9,6 +9,7 @@ from people import REFEREE, UNKNOWN
 
 SHORTEST = 0.8          # s: tracks shorter than this are dropped as false
 TWIN_M = 1.0            # m: two tracks of one team this close for most of their overlap are one person
+SHADOW_M = 3.0          # m: a "referee" who never gets further than this from one player is that player, seen twice
 RUN = 8.0               # m/s: how fast a player can have moved while unseen
 REJOIN = 8.0            # s: the longest gap across which one player's track is picked up again
 FILL = 2.0              # s: gaps up to this long are filled in; longer ones fade out and in
@@ -70,6 +71,16 @@ def drop_twins(T):
                     T[a] = merge(T[a], T.pop(b))
                     again = True
     return T
+
+
+def drop_shadows(T):
+    """A second box low on a player can miss the shirt and pass for a referee. It moves with the player all the time."""
+    def shadow(a, b):
+        both, ia, ib = np.intersect1d(T[a]['f'], T[b]['f'], return_indices=True)
+        return (len(both) > 0.9 * len(T[a]['f'])
+                and np.percentile(np.linalg.norm(T[a]['xy'][ia] - T[b]['xy'][ib], axis=1), 90) < SHADOW_M)
+    return {a: t for a, t in T.items()
+            if t['team'] != REFEREE or not any(u['team'] != REFEREE and shadow(a, b) for b, u in T.items())}
 
 
 def rejoin(T, fps):
@@ -140,7 +151,7 @@ def finish_people(rows, n, fps, views):
     hidden only while unseen and outside the camera's view (views[i]: the view polygon of frame i, or None).
     Returns {id: dict(team, x (n,), y (n,), alpha (n,), h (n,))} with nan where the player is not drawn."""
     T = {k: t for k, t in gather(rows).items() if len(t['f']) >= SHORTEST * fps}
-    T = rejoin(drop_twins(T), fps)
+    T = rejoin(drop_shadows(drop_twins(T)), fps)
     out = {}
     for k, t in T.items():
         if len(t['f']) < SHORTEST * fps or t['team'] == UNKNOWN and len(t['f']) < 3 * fps:
@@ -323,4 +334,9 @@ if __name__ == '__main__':
     seen[20:] = False
     got = possession({1: one, 2: two}, ball, seen, fps)
     assert got[19] == 1 and (got[20 + int(GUESS * fps) + 1:] == -1).all(), 'nobody once the ball is a guess'
-    print('replay: fade and possession rules hold')
+    f = np.arange(50)
+    walk = np.c_[f * 0.2, np.zeros(50)]
+    T = {1: dict(team=0, f=f, xy=walk), 2: dict(team=REFEREE, f=f[10:40], xy=walk[10:40] + [0.5, 2.5]),
+         3: dict(team=REFEREE, f=f, xy=walk[::-1] + [0, 1.0])}
+    assert set(drop_shadows(T)) == {1, 3}, 'a shadow goes, a referee who runs past stays'
+    print('replay: fade, possession and shadow rules hold')
