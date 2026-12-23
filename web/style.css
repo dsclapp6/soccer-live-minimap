@@ -130,7 +130,7 @@ footer { padding-block: clamp(3rem, 6vw, 5rem) 3rem; font-size: .9375rem; color:
 footer .wrap { display: grid; gap: 1.5rem; }
 footer nav { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
 footer h2 { color: var(--ink); }
-.more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 1.5rem var(--gap); margin-bottom: 2rem; }
+.more { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 1.5rem var(--gap); margin-bottom: 2rem; }
 .more a { display: grid; gap: .6rem; align-content: start; text-decoration: none; color: var(--ink); font-weight: 600; font-size: 1.0625rem; }
 .more img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .more a:hover img { outline: 3px solid var(--bright); }
