@@ -1,5 +1,7 @@
 # Soccer Map
 
+**Deprecated (December 2026).** I have stopped working on this. The website still shows the last version.
+
 Finds the players and the ball in match footage from a high camera on the side of the pitch, and shows where they are on a map of the pitch, in meters.
 
 **See it on a clip: [soccermap.darioushclapp.com](https://soccermap.darioushclapp.com).** The grass is painted in the color of the team that would reach each spot first. You can also lay the offside line and each team's shape on the footage, follow a player, and see who has the ball.

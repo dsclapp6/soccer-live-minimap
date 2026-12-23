@@ -1,0 +1,12 @@
+@font-face { font-family: Mona; src: url(font.woff2) format("woff2"); font-weight: 200 900; font-stretch: 75% 125%; font-display: swap; }
+* { box-sizing: border-box; margin: 0; }
+:root { color-scheme: dark; background: #101315; color: #f2f3f1; }
+body { min-height: 100svh; display: flex; flex-direction: column; justify-content: space-between; gap: 3rem; padding: clamp(1.25rem, 4vw, 3rem); font: 400 1.1875rem/1.55 Mona, sans-serif; }
+header { font-weight: 700; }
+main { display: grid; gap: 1.25rem; justify-items: start; }
+h1 { font-size: clamp(2.75rem, 11vw, 9rem); font-weight: 800; font-stretch: 120%; line-height: .95; letter-spacing: -.03em; margin: 0 0 .75rem -.04em; }
+p { max-width: 36rem; color: #b6bcbe; }
+.go { margin-top: 1rem; padding: .9rem 1.5rem; background: #a5e05c; color: #0d0f10; font-weight: 700; text-decoration: none; }
+.go:hover { background: #f2f3f1; }
+a:focus-visible { outline: 3px solid #f2f3f1; outline-offset: 3px; }
+footer a { color: #b6bcbe; text-underline-offset: .2em; }

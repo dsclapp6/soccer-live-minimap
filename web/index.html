@@ -3,104 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Soccer Map: match footage turned into a tactical map</title>
-<meta name="description" content="Finds the players and the ball in soccer footage and shows where they are on a map of the pitch, in meters.">
+<title>Soccer Map: deprecated</title>
+<meta name="description" content="Soccer Map is no longer being developed. Its last version is still here.">
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="site.css">
-<script type="module" src="app.js"></script>
+<link rel="stylesheet" href="notice.css">
 </head>
 <body>
-<header class="bar"><div class="wrap">
-  <a class="name" href="#top">Soccer Map</a>
-  <a href="#demo">Demo</a><a href="#built">How it's built</a><a href="#uses">Uses</a><a href="#results">Results</a>
-  <a href="https://github.com/dsclapp6/soccer-live-minimap">Code</a>
-</div></header>
-<main id="top">
-  <div class="band">
-  <div class="wrap intro">
-    <h1>Soccer Map</h1>
-    <p>Finds the players and the ball in match footage from a high camera on the side of the pitch, and shows where they are on a map of the pitch, in meters.</p>
-  </div>
-  <section id="demo" class="wrap" aria-label="Demo">
-    <ul class="clips" id="clips"></ul>
-    <div class="duo">
-      <div>
-      <div class="stage" id="stage">
-        <video id="video" aria-label="Match footage" playsinline></video>
-        <canvas class="over" id="grass" aria-hidden="true"></canvas>
-        <canvas class="over" id="over" aria-label="Players and ball marked on the footage. Click a player to follow them."></canvas>
-      </div>
-      <div class="controls" id="controls"></div>
-    <p class="key had">Who had the ball</p>
-    <canvas id="strip" class="strip" aria-label="Which team had the ball through the clip. Click to go to that moment."></canvas>
-    <div class="options">
-      <span class="tabs" role="group" aria-label="Team drawing" id="shape">
-        <button type="button" data-shape="space" aria-pressed="true">Space</button><button type="button" data-shape="line" aria-pressed="false">Offside line</button><button type="button" data-shape="hull" aria-pressed="false">Team shape</button><button type="button" data-shape="none" aria-pressed="false">Players only</button>
-      </span>
-      <label>Follow a player <select id="follow"><option value="">Nobody</option></select></label>
-    </div>
-    <p class="now" id="now" aria-live="polite"></p>
-      </div>
-      <div class="side">
-        <canvas id="map" class="map" tabindex="0" aria-label="Map of the pitch from above. Click a player to follow them."></canvas>
-        <p class="key"><span class="dot a"></span><span id="name-a">Team 1</span> <span class="dot b"></span><span id="name-b">Team 2</span> <span class="dot r"></span>Referee <span class="dot ball"></span>Ball, dashed where hidden</p>
-        <dl class="facts" id="facts">
-          <div><dt>On the ball</dt><dd id="owner">–</dd></div>
-          <div><dt id="who">Following</dt><dd id="speed">Click a player</dd></div>
-          <div><dt>Distance run</dt><dd id="run">–</dd></div>
-          <div class="wide"><dt>Space controlled, in view</dt><dd id="space">–</dd></div>
-          <div class="wide"><dt id="line-who">Back line</dt><dd id="line">–</dd></div>
-        </dl>
-      </div>
-    </div>
-    <div class="about">
-      <p><strong>Following a player.</strong> Click anyone on the footage or the map to see their speed and distance. A player who leaves the picture comes back with a new number, so the numbers run past eleven.</p>
-      <p><strong>The ball is the least certain part.</strong> On 13 test clips it was within 2 m of its true spot in 28% of frames, so read who had it as a good guess. Players are placed to within about 0.2 to 0.5 m.</p>
-    </div>
-  </section>
-  </div>
-  <section id="built" class="wrap">
-    <h2>How it's built</h2>
-    <ol class="steps">
-      <li><img src="steps/find.jpg" alt="Boxes around the players and the ball in one frame" width="640" height="360"><div><h3>Find the people and the ball</h3><p>A ready-made detection network (D-FINE) draws a box around every person and every ball-like thing, in tiles of the full picture so that far-away players are big enough.</p></div></li>
-      <li><img src="steps/lines.jpg" alt="The painted pitch lines picked out in white on black" width="640" height="360"><div><h3>Find the painted lines</h3><p>My own code keeps thin bright marks with grass on both sides. A small network I trained marks where the corners and the center circle are.</p></div></li>
-      <li><img src="steps/camera.jpg" alt="The pitch lines the program worked out, drawn over the footage" width="640" height="360"><div><h3>Work out the camera</h3><p>One camera position, turning and zooming, has to explain the lines in every frame of the shot. Drawn back over the footage, they must sit on the painted ones.</p></div></li>
-      <li><img src="steps/map.jpg" alt="The players as dots on a map of the pitch" width="640" height="360"><div><h3>Follow everyone on the map</h3><p>Each foot on the grass becomes a spot in meters. With the whole clip known, short false tracks are dropped, gaps are filled and each player keeps one team. The ball's path is fitted as rolls and flights.</p></div></li>
-    </ol>
-    <p>The program is Python with NumPy, SciPy and OpenCV, and the networks run in ONNX Runtime. The page is plain JavaScript that plays the results back in step with the video.</p>
-  </section>
-  <section id="uses" class="wrap">
-    <h2>What it's for</h2>
-    <div class="uses">
-      <div><h3>Coaching</h3><p>See how a back line moved, or how far a player ran, from ordinary match video instead of a tracking system.</p></div>
-      <div><h3>Scouting</h3><p>Measure runs, speeds and spacing in any match that was filmed from the side. A whole match would need more shots mapped than now.</p></div>
-      <div><h3>Broadcast graphics</h3><p>Draw a map of the play from the main camera alone. Live use would need the clip-wide finishing done as it plays.</p></div>
-    </div>
-  </section>
-  <section id="results" class="wrap">
-    <h2>How well it works</h2>
-    <div class="scroll"><table id="scores">
-      <tr><th>Test, on 13 labeled broadcast clips it had never seen</th><th>Result</th></tr>
-      <tr><td>Clips it could map</td><td>9 of 13</td></tr>
-      <tr><td>How far a typical player is from the labeled spot</td><td>0.22 to 0.48 m, depending on the clip</td></tr>
-      <tr><td>People it found</td><td>82 to 98%</td></tr>
-      <tr><td>Frames with the ball within 2 m of the labeled spot</td><td>28%, or 40% on the nine clips with a map</td></tr>
-    </table></div>
-    <p>The labels are SoccerNet's. The program scored these clips once, after it was finished. A frame where it shows no ball counts as wrong, and so does every frame of a clip it could not map.</p>
-    <ul class="plain" id="limits">
-      <li>The ball is the weakest part. The detector, a ready-made network, misses it in about half of all frames, and the path between sightings is a guess.</li>
-      <li>It needs a wide view with some pitch lines in it, from a camera that stays in one place. Close-ups get no map, and players outside the picture are not on it.</li>
-      <li>Artificial turf confuses it, because its bright streaks look like paint. The four clips without a map are all from one such stadium.</li>
-      <li>When players overlap, two can swap names for a moment.</li>
-    </ul>
-  </section>
+<header>Soccer Map</header>
+<main>
+  <h1>Deprecated</h1>
+  <p>It turned match footage into a map of the field seen from above. I have stopped working on it.</p>
+  <p>The last version is still here, as I left it. It loses players in crowded moments and can place them wrongly.</p>
+  <a class="go" href="last">See the last version</a>
 </main>
-<footer><div class="wrap">
-  <h2>More projects</h2>
-  <div class="more"><a href="https://eyecursor.darioushclapp.com"><img src="more/eye.webp" alt="" width="560" height="315" loading="lazy"><span>Eye Cursor<small>Catch moths by looking at them</small></span></a><a href="https://nfl4d.darioushclapp.com"><img src="more/football.webp" alt="" width="560" height="315" loading="lazy"><span>Football 4D Replay<small>A dive for the pylon, rebuilt from film</small></span></a><a href="https://tennissim.darioushclapp.com"><img src="more/tennis.webp" alt="" width="560" height="315" loading="lazy"><span>Tennis Line Calls<small>Close bounces replayed in 3D</small></span></a><a href="https://splat.darioushclapp.com"><img src="more/splat.webp" alt="" width="560" height="315" loading="lazy"><span>Video to 3D<small>A clip becomes a place to move through</small></span></a></div>
-  <nav><a href="https://darioushclapp.com">darioushclapp.com</a><a href="https://github.com/dsclapp6/soccer-live-minimap">Code on GitHub</a><a href="licenses.txt">Licenses</a></nav>
-  <p>Footage: a match in Budapest by Elekes Andor. The pictures under How it's built are from Samsunspor against Trabzonspor by 𐰇𐱅𐰚𐰤. Both are from Wikimedia Commons under CC BY-SA 4.0, cut and resized. This project has no connection to the teams.</p>
-</div></footer>
+<footer><a href="https://darioushclapp.com">darioushclapp.com</a></footer>
 </body>
 </html>
