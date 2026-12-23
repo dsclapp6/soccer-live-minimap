@@ -14,7 +14,8 @@ export function makePlayer({ video, controls, fps = 25, draw }) {
 
   // Video time only moves once per film frame; fill in between so drawings glide.
   const now = () => (video.paused || video.seeking ? video.currentTime : Math.min(shown + (Math.min(performance.now() - wall, 100) / 1000) * rate, video.duration));
-  const mark = (_, meta) => { shown = meta.mediaTime; wall = performance.now(); video.requestVideoFrameCallback(mark); };
+  // Firefox keeps counting mediaTime up when a clip loops.
+  const mark = (_, meta) => { shown = meta.mediaTime < video.duration ? meta.mediaTime : video.currentTime; wall = performance.now(); video.requestVideoFrameCallback(mark); };
   if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(mark);
   (function tick() {
     if (!video.requestVideoFrameCallback) { shown = video.currentTime; wall = performance.now(); }

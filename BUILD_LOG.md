@@ -179,3 +179,5 @@ The program followed a small round object beside the far touchline for most of t
 ## What it taught me
 
 A score on your own test pictures can improve while the real thing gets worse. The only way to notice was to keep a few real clips beside the drawn ones and measure both every time.
+
+The numbers on the page run past eleven. I checked whether people were being counted twice: no team ever has more than eleven on screen at once. A player who walks out of the picture gets a new number on the way back in, and one red player probably changes number in a crowd at 0:10. The page now says both.

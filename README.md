@@ -4,7 +4,7 @@ Finds the players and the ball in match footage from a high camera on the side o
 
 **See it on a clip: [soccermap.darioushclapp.com](https://soccermap.darioushclapp.com).** Click a player to follow them, see who has the ball, and switch on each team's back line or shape.
 
-[![A corner kick filmed from the stands, with pitch lines drawn over the painted ones and a colored ring at each player's feet. Beside it, a map of that half of the pitch shows red and blue dots moving as the players do.](demo/demo.webp)](demo/demo.mp4)
+<a href="https://soccermap.darioushclapp.com"><img src="docs/page.jpg" alt="The website. On the left, match footage with a colored ring at each player's feet. On the right, a map of the pitch with a dot for each of them." width="100%"></a>
 
 ## How it works
 
