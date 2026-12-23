@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Soccer Map: match footage turned into a tactical map</title>
-<meta name="description" content="Follows every player and the ball in a soccer clip and shows them on a map of the pitch, in meters.">
+<meta name="description" content="Finds the players and the ball in soccer footage and shows where they are on a map of the pitch, in meters.">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="site.css">
@@ -19,7 +19,7 @@
 <main id="top">
   <div class="wrap intro">
     <h1>Soccer Map</h1>
-    <p>Follows every player and the ball in a clip of a soccer match, and shows where they are on a map of the pitch.</p>
+    <p>Finds the players and the ball in match footage from a high camera on the side of the pitch, and shows where they are on a map of the pitch, in meters.</p>
   </div>
   <section id="demo" class="wrap" aria-label="Demo">
     <ul class="clips" id="clips"></ul>
@@ -46,7 +46,7 @@
         <button type="button" data-shape="none" aria-pressed="true">Players</button><button type="button" data-shape="hull" aria-pressed="false">Team shape</button><button type="button" data-shape="line" aria-pressed="false">Back lines</button>
       </span>
       <label>Follow <select id="follow"><option value="">Nobody</option></select></label>
-      <p class="note">Click a player on the video or the map to follow them. The bar under the video shows which team had the ball. All of it was worked out beforehand, from the whole clip.</p>
+      <p class="note">Click a player on the video or the map to follow them. The bar under the video shows which team had the ball. All of it was worked out beforehand, from the whole clip. The ball is the least sure part: on 13 test clips it was within 2 m of its true spot in 28% of frames.</p>
     </div>
   </section>
   <section id="built" class="wrap">
@@ -78,7 +78,7 @@
     </table></div>
     <p>The labels are SoccerNet's. The program scored these clips once, after it was finished. A frame where it shows no ball counts as wrong, and so does every frame of a clip it could not map.</p>
     <ul class="plain" id="limits">
-      <li>The ball is the weakest part. The detector, a ready-made network, misses it in about half of all frames, and the path between sightings is a guess. On the corner clip it is shown in only about a quarter of the frames.</li>
+      <li>The ball is the weakest part. The detector, a ready-made network, misses it in about half of all frames, and the path between sightings is a guess.</li>
       <li>It needs a wide view with some pitch lines in it, from a camera that stays in one place. Close-ups get no map, and players outside the picture are not on it.</li>
       <li>Artificial turf confuses it, because its bright streaks look like paint. The four clips without a map are all from one such stadium.</li>
       <li>When players overlap, two can swap names for a moment.</li>
@@ -87,7 +87,7 @@
 </main>
 <footer><div class="wrap">
   <nav><a href="https://darioushclapp.com">darioushclapp.com</a><a href="https://github.com/dsclapp6/soccer-live-minimap">Code on GitHub</a><a href="licenses.txt">Licenses</a></nav>
-  <p>Footage: a match in Budapest by Elekes Andor, and Samsunspor against Trabzonspor by 𐰇𐱅𐰚𐰤, both from Wikimedia Commons under CC BY-SA 4.0, cut and resized. This project has no connection to the teams.</p>
+  <p>Footage: a match in Budapest by Elekes Andor. The pictures under How it's built are from Samsunspor against Trabzonspor by 𐰇𐱅𐰚𐰤. Both are from Wikimedia Commons under CC BY-SA 4.0, cut and resized. This project has no connection to the teams.</p>
 </div></footer>
 </body>
 </html>

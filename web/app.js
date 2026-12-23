@@ -3,15 +3,14 @@ import { makePlayer } from "./player.js";
 
 const CLIPS = [
   { name: "attack", title: "Open play" },
-  { name: "corner", title: "Corner and goal" },
 ];
 const MARGIN = 4;                                   // meters of grass drawn around the pitch
 const TRAIL = 5;                                    // seconds of trail behind the player you follow
 const A = 0, B = 1, REF = 2;
-const PLAIN = ["White", "Grey", "Black"];           // kit names that read as no color
 const css = getComputedStyle(document.documentElement);
-const ink = css.getPropertyValue("--ink").trim(), accent = css.getPropertyValue("--accent").trim();
+const ink = css.getPropertyValue("--ink").trim();
 const COLOR = { [REF]: css.getPropertyValue("--ref").trim(), 3: "#b8bdbf" };
+const SMALL = matchMedia("(max-width: 56rem)");       // phones: the footage is cropped to follow the play
 const $ = (id) => document.getElementById(id);
 const video = $("video"), over = $("over"), map = $("map"), strip = $("strip"), follow = $("follow");
 
@@ -26,12 +25,9 @@ function at(arr, f) {
 }
 
 function prepare(c) {
-  // The accent goes to the team in a colored kit; the other team is drawn in black, or white if it wears white.
-  const swap = PLAIN.includes(c.teams[A]) && !PLAIN.includes(c.teams[B]);
-  const [colored, other] = swap ? [B, A] : [A, B];
-  COLOR[colored] = accent;
-  COLOR[other] = c.teams[other] === "White" ? "#fff" : ink;
+  // Each team in its own shirt color, as make_demo.py measured it.
   for (const t of [A, B]) {
+    COLOR[t] = c.colors[t];
     $(t === A ? "name-a" : "name-b").textContent = c.teams[t];
     document.querySelector(t === A ? ".dot.a" : ".dot.b").style.background = COLOR[t];
   }
@@ -95,6 +91,20 @@ function hull(pts) {                                  // convex hull, Andrew's m
   return [...half(p), ...half([...p].reverse())];
 }
 
+// On a phone the footage is shown larger than the stage and slides sideways to keep the play in view.
+const pan = { x: 0, f: -9 };
+function followPlay(pts, ball, f) {
+  const wide = $("stage").clientWidth, shown = video.getBoundingClientRect().width;
+  if (!SMALL.matches || shown <= wide + 1) { pan.f = -9; video.style.transform = over.style.transform = ""; return; }
+  const p = chosen != null && pts.find((q) => q.p.id === chosen && q.u != null);
+  const us = pts.filter((q) => q.u != null).map((q) => q.u);
+  const aim = p ? p.u : ball.u != null ? ball.u : us.length ? us.reduce((m, u) => m + u / us.length, 0) : clip.size[0] / 2;
+  const want = Math.min(0, Math.max(wide - shown, wide / 2 - aim / clip.size[0] * shown));
+  pan.x = Math.abs(f - pan.f) > 2 ? want : pan.x + (want - pan.x) * 0.08;   // a jump (seek) moves at once
+  pan.f = f;
+  video.style.transform = over.style.transform = `translateX(${pan.x.toFixed(1)}px)`;
+}
+
 function draw(t) {
   if (!clip) return;
   const f = Math.min(t * clip.fps, clip.frames - 1.001), i = Math.round(f);
@@ -106,13 +116,16 @@ function draw(t) {
   }
   const b = clip.ball, ball = { x: at(b.x, f), y: at(b.y, f), z: at(b.z, f), u: at(b.u, f), v: at(b.v, f), gu: at(b.gu, f), gv: at(b.gv, f), seen: b.seen[i] };
   const owner = clip.owner[i];
+  followPlay(pts, ball, f);
   drawMap(f, pts, ball, owner);
   drawOver(pts, ball, owner);
   drawStrip(t);
   readings(i, pts, ball, owner);
 }
 
-const edge = (team) => (COLOR[team] === "#fff" ? ink : COLOR[team]);   // a white team is outlined in black
+// A light shirt color is outlined in black so it shows on white and on grass.
+const light = (hex) => { const n = parseInt(hex.slice(1), 16); return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255) > 200; };
+const edge = (team) => (light(COLOR[team]) ? ink : COLOR[team]);
 
 function drawMap(f, pts, ball, owner) {
   fit(map);
@@ -151,7 +164,7 @@ function drawMap(f, pts, ball, owner) {
     const [x, y] = toMap(s, q.x, q.y);
     g.globalAlpha = q.a;
     g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = COLOR[q.team]; g.fill();
-    g.lineWidth = Math.max(1, s * 0.15); g.strokeStyle = COLOR[q.team] === "#fff" ? ink : "#fff"; g.stroke();
+    g.lineWidth = Math.max(1, s * 0.15); g.strokeStyle = light(COLOR[q.team]) ? ink : "#fff"; g.stroke();
     if (q.p.id === chosen || q.p.id === owner) {
       g.beginPath(); g.arc(x, y, r * 1.9, 0, 7); g.strokeStyle = ink; g.lineWidth = q.p.id === chosen ? 2.5 : 1.5;
       g.setLineDash(q.p.id === chosen ? [] : [3, 3]); g.stroke(); g.setLineDash([]);
@@ -171,20 +184,28 @@ function drawMap(f, pts, ball, owner) {
 
 function drawOver(pts, ball, owner) {
   fit(over);
-  const g = over.getContext("2d"), k = over.width / clip.size[0], dpr = devicePixelRatio || 1;
+  const g = over.getContext("2d"), k = over.width / clip.size[0], dpr = devicePixelRatio || 1, labels = [];
   g.clearRect(0, 0, over.width, over.height);
   for (const q of pts) {
     if (q.u == null) continue;
     const w = Math.max(5, (q.h || 40) * 0.28) * k, mine = q.p.id === chosen;
     g.globalAlpha = q.a;
     g.beginPath(); g.ellipse(q.u * k, q.v * k, w, w * 0.32, 0, 0, 7);
+    if (mine) { g.lineWidth = 6 * dpr; g.strokeStyle = ink; g.stroke(); }
     g.strokeStyle = COLOR[q.team]; g.lineWidth = (mine ? 3.5 : 2) * dpr; g.stroke();
-    if (mine || q.p.id === owner) {
-      g.font = `600 ${13 * dpr}px Schibsted, sans-serif`; g.textAlign = "center";
-      const text = mine ? q.p.label : `${q.p.label}, on the ball`, y = (q.v - (q.h || 40) * 1.08) * k;
-      g.lineWidth = 3 * dpr; g.strokeStyle = "rgba(255,255,255,.9)"; g.strokeText(text, q.u * k, y);
-      g.fillStyle = ink; g.fillText(text, q.u * k, y);
-    }
+    if (mine) labels.unshift({ q, text: q.p.label + (q.p.id === owner ? ", on the ball" : "") });
+    else if (q.p.id === owner) labels.push({ q, text: `${q.p.label}, on the ball` });
+  }
+  // Labels above the heads; one that would cover another moves up until it does not.
+  g.globalAlpha = 1; g.font = `600 ${13 * dpr}px Schibsted, sans-serif`; g.textAlign = "center"; g.textBaseline = "alphabetic";
+  const placed = [], tall = 17 * dpr;
+  for (const { q, text } of labels) {
+    const half = g.measureText(text).width / 2 + 4 * dpr, x = Math.min(Math.max(q.u * k, half), over.width - half);
+    let y = (q.v - (q.h || 40) * 1.08) * k;
+    while (placed.some((o) => Math.abs(o.x - x) < o.half + half && Math.abs(o.y - y) < tall)) y -= tall / 2;
+    placed.push({ x, y, half });
+    g.lineWidth = 3 * dpr; g.strokeStyle = "rgba(255,255,255,.9)"; g.strokeText(text, x, y);
+    g.fillStyle = ink; g.fillText(text, x, y);
   }
   g.globalAlpha = 1;
   if (ball.u != null) {
@@ -208,8 +229,13 @@ function drawStrip(t) {
     for (let i = 0; i < n; i++) {
       const p = clip.byId.get(clip.owner[i]);
       if (!p || p.team > B) continue;
-      g.fillStyle = COLOR[p.team] === "#fff" ? css.getPropertyValue("--ref") : COLOR[p.team];
+      g.fillStyle = COLOR[p.team];
       g.fillRect(Math.floor(i / n * strip.width), 0, Math.ceil(strip.width / n) + 1, strip.height);
+      if (light(COLOR[p.team])) {                     // a white team's spells get a dark edge to show on the bar
+        g.fillStyle = ink; const dpr = devicePixelRatio || 1;
+        g.fillRect(Math.floor(i / n * strip.width), 0, Math.ceil(strip.width / n) + 1, dpr);
+        g.fillRect(Math.floor(i / n * strip.width), strip.height - dpr, Math.ceil(strip.width / n) + 1, dpr);
+      }
     }
     strip.base = strip.base || document.createElement("canvas");
     strip.base.width = strip.width; strip.base.height = strip.height;
@@ -237,10 +263,11 @@ function readings(i, pts, ball, owner) {
   const p = chosen != null && clip.byId.get(chosen);
   say("who", p ? `Following ${p.label}` : "Following");
   if (!p) { say("speed", "Click a player"); say("run", "–"); return; }
-  const k = Math.max(1, Math.round(clip.fps * 0.5)),     // speed over a second: far-off players' spots wobble
-    a = Math.max(0, i - k), b = Math.min(clip.frames - 1, i + k);
-  const ok = p.x[a] != null && p.x[b] != null && p.x[i] != null;
-  say("speed", ok ? `${Math.round(Math.hypot(p.x[b] - p.x[a], p.y[b] - p.y[a]) / 10 / ((b - a) / clip.fps) * 3.6)} km/h` : "Out of view");
+  // Speed over a whole second around now, and only where the player was tracked all through it: far-off spots wobble.
+  const k = Math.max(1, Math.round(clip.fps * 0.5)), a = i - k, b = i + k;
+  let whole = a >= 0 && b < clip.frames;
+  for (let j = a; whole && j <= b; j++) whole = p.x[j] != null && p.a[j] === 1;
+  say("speed", p.x[i] == null ? "Out of view" : whole ? `${Math.round(Math.hypot(p.x[b] - p.x[a], p.y[b] - p.y[a]) / 10 / ((b - a) / clip.fps) * 3.6)} km/h` : "Measuring");
   say("run", `${Math.round(p.dist[i])} m`);
 }
 
@@ -268,7 +295,7 @@ over.addEventListener("click", (e) => {
     const u = at(p.u, f), v = at(p.v, f), h = at(p.h, f) || 40;
     if (u == null) return null;
     const d = Math.hypot((x - u) / (h * 0.6), (y - (v - h / 2)) / h);
-    return d < 1 ? d : null;
+    return d < (SMALL.matches ? 1.8 : 1) ? d : null;
   }));
 });
 
@@ -276,7 +303,7 @@ map.addEventListener("click", (e) => {
   if (!clip) return;
   const r = map.getBoundingClientRect(), s = r.width / (clip.pitch[0] + 2 * MARGIN), f = player.time * clip.fps;
   const x = ((e.clientX - r.left) / s - MARGIN) * 10, y = ((e.clientY - r.top) / s - MARGIN) * 10;
-  pick(nearest(f, (p) => { const d = Math.hypot(at(p.x, f) - x, at(p.y, f) - y); return d < 40 ? d : null; }));
+  pick(nearest(f, (p) => { const d = Math.hypot(at(p.x, f) - x, at(p.y, f) - y); return d < (SMALL.matches ? 70 : 40) ? d : null; }));
 });
 
 strip.addEventListener("click", (e) => {
@@ -310,6 +337,7 @@ async function choose(name) {
   }
 }
 
+$("clips").hidden = CLIPS.length < 2;
 $("clips").innerHTML = CLIPS.map((c) => `<li><button type="button" data-name="${c.name}" aria-pressed="false"><img src="clips/${c.name}.jpg" alt="" width="320" height="180">${c.title}</button></li>`).join("");
 $("clips").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) choose(b.dataset.name); });
 choose(CLIPS[0].name);

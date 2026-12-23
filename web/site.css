@@ -1,4 +1,4 @@
-:root { --accent: #d9481f; --team-b: #17191a; --ref: #8a9094; --pitch: #eef0f0; --seen: #fafbfb; }
+:root { --accent: #d9481f; --ref: #8a9094; --pitch: #eef0f0; --seen: #fafbfb; }
 
 /* footage and map side by side; the map's column also holds the readings */
 .duo { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
@@ -9,7 +9,6 @@
 .key { font-size: .875rem; color: var(--soft); display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; }
 .dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; background: var(--accent); box-shadow: inset 0 0 0 1px var(--ink); margin-left: .25rem; }
 .dot:first-child { margin-left: 0; }
-.dot.b { background: var(--team-b); }
 .dot.r { background: var(--ref); }
 .dot.ball { background: #fff; box-shadow: inset 0 0 0 2px var(--ink); width: .55rem; height: .55rem; }
 .side .facts { grid-template-columns: 1fr 1fr; margin: .25rem 0 0; gap: .5rem 1rem; }
@@ -24,6 +23,9 @@
 @media (max-width: 56rem) {
   .duo { grid-template-columns: 1fr; gap: .75rem; }
   .note { margin-left: 0; }
+  /* the footage at a larger size, cropped to the play by app.js */
+  .stage { aspect-ratio: 5 / 4; }
+  .stage video, .stage .over { position: absolute; inset: 0 auto auto 0; width: auto; height: 100%; max-width: none; aspect-ratio: 16 / 9; }
 }
 .strip { display: block; width: 100%; height: .75rem; margin-top: .5rem; cursor: pointer; }
 .steps img { aspect-ratio: 16 / 9; }

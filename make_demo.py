@@ -2,10 +2,11 @@
 known (replay.py), and write what the page plays back.
 
     python make_demo.py            every clip in CLIPS -> web/clips/<name>.mp4, .json, .jpg
-    python make_demo.py corner     one of them
+    python make_demo.py attack     one of them
 
 The source videos are downloaded from Wikimedia Commons into data/ the first time. Needs ffmpeg (requirements-demo.txt).
 """
+import colorsys
 import json
 import subprocess
 import sys
@@ -16,6 +17,7 @@ import cv2
 import imageio_ffmpeg
 import numpy as np
 
+import calibrate
 import minimap
 import pitch
 import replay
@@ -26,7 +28,6 @@ WIDE, HIGH = 960, 540            # the video on the page; positions in the files
 COMMONS = 'https://upload.wikimedia.org/wikipedia/commons/'
 CLIPS = {
     # name: (title on the page, source file on Commons, start and end in seconds, frames per second)
-    'corner': ('Corner and goal', '4/46/Samsunspor-Trabzonspor_ma%C3%A7%C4%B1_%284.1.25%29_ikinci_gol.webm', 0, 15.4, 30),
     'attack': ('Open play', 'a/a3/Tizenegyes.ogv', 0, 17, 25),
 }
 
@@ -59,32 +60,47 @@ def for_web(cut, name):
     ffmpeg('-i', cut, '-vf', 'scale=320:180:flags=area', '-frames:v', '1', '-q:v', '4', WEB / f'{name}.jpg')
 
 
-HUES = ((20, 'red'), (45, 'orange'), (70, 'yellow'), (160, 'green'), (210, 'light blue'), (255, 'blue'), (300, 'purple'),
-        (340, 'pink'), (360, 'red'))     # names of shirt colors by the upper end of their hue, in degrees
+HUES = ((15, 'red'), (40, 'orange'), (70, 'yellow'), (165, 'green'), (200, 'light blue'), (255, 'blue'), (290, 'purple'),
+        (335, 'pink'), (360, 'red'))     # names of shirt colors by the upper end of their hue, in degrees
 
 
-def kit_names(d, rows):
-    """The shirt color of each team in words, from the typical shirt of the people the program put in it. Shirts look
-    paler from far away, so a little color is enough to name it."""
-    shirts = {0: [], 1: []}
-    for i, r in enumerate(rows):
-        boxes, kits = d['people'][i]
-        for _, team, *_, box in r:
-            if team in shirts and len(boxes):
-                shirts[team].append(kits[np.abs(boxes[:, :4] - box[:4]).sum(1).argmin(), :3])
-    names = []
-    for team in (0, 1):
-        k = np.array(shirts[team]).reshape(-1, 3)
-        b, g, r = np.nanmedian(k, 0) if np.isfinite(k).all(1).any() else (128, 128, 128)
-        hi, lo = max(b, g, r), min(b, g, r)
-        if hi - lo < 0.15 * hi:
-            names.append('white' if hi > 170 else 'black' if hi < 70 else 'grey')
+def kits(cut, rows, fps):
+    """Each team's shirt: its color in words and a color to draw it in. Read from the shirts of the people the program
+    put in each team, once a second: the most common strong hue among their shirt pixels, so that numbers, arms and
+    grass at the edges do not shift it; a team with little strong color wears white, grey or black. The drawing color
+    is that hue made strong enough to read on grass and on white."""
+    px, turf = {0: [], 1: []}, []
+    for i, img in enumerate(minimap.frames_of(cut)):
+        if i % round(fps):
             continue
-        hue = (60 * ((g - b) / (hi - lo) if hi == r else 2 + (b - r) / (hi - lo) if hi == g else 4 + (r - g) / (hi - lo))) % 360
-        names.append(next(n for top, n in HUES if hue < top))
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV_FULL)
+        turf.append(np.median(hsv[..., 0][calibrate.grass_mask(img) > 0]) * 360 / 255)
+        for _, team, *_, box in rows[i]:
+            x0, y0, x1, y1 = np.maximum(box[:4], 0)     # boxes can start off the picture
+            if team in px and y1 - y0 > 20:
+                w, h = x1 - x0, y1 - y0
+                c = img[int(y0 + 0.2 * h):int(y0 + 0.45 * h), int(x0 + 0.25 * w):int(x1 - 0.25 * w)]
+                px[team].append(cv2.cvtColor(c, cv2.COLOR_BGR2HSV_FULL).reshape(-1, 3))
+    names, colors = [], []
+    for team in (0, 1):
+        hsv = np.concatenate(px[team] or [np.zeros((1, 3), np.uint8)]).astype(float) / [255 / 360, 255, 255]
+        hue, sat, val = hsv.T
+        strong = (sat > 0.35) & (val > 0.25) & (np.abs((hue - np.median(turf) + 180) % 360 - 180) > 20)   # not grass
+        if strong.mean() < 0.25:
+            v = np.median(val)
+            names.append('white' if v > 0.6 else 'black' if v < 0.3 else 'grey')
+            colors.append({'white': '#ffffff', 'black': '#17191a', 'grey': '#6b7175'}[names[-1]])
+            continue
+        count = np.bincount((hue[strong] // 10).astype(int) % 36, minlength=36)
+        top = (count + np.roll(count, 1) + np.roll(count, -1)).argmax()       # the busiest 30 degrees
+        near = strong & (np.abs((hue - top * 10 - 5 + 180) % 360 - 180) < 15)
+        h = np.angle(np.exp(1j * np.radians(hue[near])).mean(), deg=True) % 360
+        names.append(next(n for top, n in HUES if h < top))
+        r, g, b = colorsys.hsv_to_rgb(h / 360, max(np.median(sat[near]), 0.7), 0.92 if 35 < h < 75 else min(max(np.median(val[near]), 0.72), 0.85))
+        colors.append('#%02x%02x%02x' % (round(r * 255), round(g * 255), round(b * 255)))
     if names[0] == names[1]:
         names = [names[0] + ' 1', names[1] + ' 2']
-    return [n.capitalize() for n in names]
+    return [n.capitalize() for n in names], colors
 
 
 def defends(players, n):
@@ -95,6 +111,21 @@ def defends(players, n):
         side[team] = (np.nanmedian(np.nanmin(X, 0)) if len(X) else np.nan, np.nanmedian(np.nanmax(X, 0)) if len(X) else np.nan)
     s = side[0][0] - side[1][0] + side[0][1] - side[1][1]
     return {0: 0.0, 1: pitch.L} if s < 0 else {0: pitch.L, 1: 0.0}
+
+
+def on_pitch(players):
+    """Leave out people who stay off the pitch (staff, substitutes warming up): feet more than a meter beyond a line in
+    most frames. Someone who stays just outside a touchline, running along it, is an assistant referee."""
+    out = {}
+    for k, p in players.items():
+        x, y = p['x'][np.isfinite(p['x'])], p['y'][np.isfinite(p['y'])]
+        beyond = np.maximum.reduce([-x, x - pitch.L, -y, y - pitch.W])
+        if (beyond > 1).mean() > 0.5:
+            continue
+        if (beyond > 0).mean() > 0.5 and np.median(np.minimum(np.abs(y), np.abs(y - pitch.W))) < 2:
+            p = dict(p, team=replay.REFEREE)
+        out[k] = p
+    return out
 
 
 def make(name):
@@ -116,7 +147,9 @@ def make(name):
             view[i] = minimap.view(c, i - a, size)
             cams[i] = (c, i - a)
     players = replay.finish_people(rows, n, fps, view)
-    owner = replay.possession(players, ball, fps)
+    players = on_pitch(players)
+    owner = replay.possession(players, ball, seen, fps)
+    names, colors = kits(cut, rows, fps)
     scale = WIDE / size[0]
 
     def px(i, X):
@@ -126,8 +159,6 @@ def make(name):
 
     people = []
     for k, p in players.items():
-        if not (-3 < np.nanmedian(p['x']) < pitch.L + 3 and -3 < np.nanmedian(p['y']) < pitch.W + 3):
-            continue                                    # staff and substitutes beside the pitch
         u = np.full(n, np.nan); v = np.full(n, np.nan)
         for i in np.flatnonzero(p['alpha'] > 0):
             if cams[i]:
@@ -140,7 +171,7 @@ def make(name):
             bu[i], bv[i] = px(i, ball[i])[0]
             gu[i], gv[i] = px(i, ball[i, :2])[0]               # the spot on the grass under it
     clip = dict(title=title, fps=fps, frames=n, size=[WIDE, HIGH], pitch=[pitch.L, pitch.W], defends=defends(players, n),
-                teams=kit_names(d, rows),
+                teams=names, colors=colors,
                 people=people,
                 ball=dict(x=dm(ball[:, 0]), y=dm(ball[:, 1]), z=dm(-ball[:, 2]), u=whole(bu), v=whole(bv), gu=whole(gu),
                           gv=whole(gv), seen=seen.astype(int).tolist()),

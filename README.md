@@ -1,8 +1,8 @@
 # Soccer Map
 
-Follows every player and the ball in a clip of a soccer match, and shows where they are on a map of the pitch, in meters.
+Finds the players and the ball in match footage from a high camera on the side of the pitch, and shows where they are on a map of the pitch, in meters.
 
-**See it on two clips: [soccermap.darioushclapp.com](https://soccermap.darioushclapp.com).** Click a player to follow them, see who has the ball, and switch on each team's back line or shape.
+**See it on a clip: [soccermap.darioushclapp.com](https://soccermap.darioushclapp.com).** Click a player to follow them, see who has the ball, and switch on each team's back line or shape.
 
 [![A corner kick filmed from the stands, with pitch lines drawn over the painted ones and a colored ring at each player's feet. Beside it, a map of that half of the pitch shows red and blue dots moving as the players do.](demo/demo.webp)](demo/demo.mp4)
 
@@ -48,7 +48,7 @@ This writes `out/corner.mp4`, and `out/corner.csv` with every position in meters
 
 ## The website
 
-The page in [`web/`](web/) plays results worked out beforehand by `make_demo.py`: the same program, run on two clips from Wikimedia Commons. It runs no model in the browser. I tried eight match clips from Commons with a license that allows this. These two are wide, sharp and mapped from start to end, one of open play from a high side camera and one of a corner filmed from the stands. One more mapped too, but it is filmed over the heads of a moving crowd. The rest are close-ups or swing too fast. Nothing on the page was corrected by hand. In tests in Chrome, WebKit (Safari's engine) and Firefox, at 1280 and 390 pixels wide, both clips played to the end with every screen refresh drawn, at 60 frames per second (120 in Firefox).
+The page in [`web/`](web/) plays results worked out beforehand by `make_demo.py`: the same program, run on a clip from Wikimedia Commons. It runs no model in the browser. I tried eight match clips from Commons with a license that allows this. This one, open play from a high side camera, is wide, sharp and mapped from start to end. A corner filmed from the stands was on the page too, and I took it off: from that low angle the far touchline's spectators passed for players, the rings sat below the feet, and the ball was missing for the kick itself. The rest are close-ups, swing too fast or are filmed over the heads of a moving crowd. Each team is drawn in its own shirt color, read from the footage, and people who stay more than a meter off the pitch are left out. I checked 24 evenly spaced frames by eye and found two faults: a player named on the ball while it ran two steps ahead of him, and a label cut off at the edge of the picture, since fixed. Nothing on the page was corrected by hand. In tests in Chrome, WebKit (Safari's engine) and Firefox, at 1280 and 390 pixels wide, the clip played to the end with every screen refresh drawn, at 60 frames per second (120 in Firefox).
 
 ## Accuracy and limits
 
@@ -65,7 +65,7 @@ The program scored the 13 unseen clips once, on the first 15 seconds of each, af
 
 The ball counts as right in a frame when the spot where the line of sight to it meets the grass is within 2 m of the labeled one, which is how the labels give it. A frame where the program shows no ball counts as wrong, and so does every frame of a clip with no map.
 
-- **The ball is still the weakest part.** On the unseen clips the ball is shown in 37% of labeled frames and is within 2 m in 28%. The detector misses it in about half of all frames, and between sightings the path is a guess. On the corner clip on the website it is shown in only 27% of frames. A flight through the air is allowed for, but on both website clips the program judged every stretch to be on the ground, so the height shown is always zero there.
+- **The ball is still the weakest part.** On the unseen clips the ball is shown in 37% of labeled frames and is within 2 m in 28%. The detector misses it in about half of all frames, and between sightings the path is a guess. A flight through the air is allowed for, but on the website clip the program judged every stretch to be on the ground, so the height shown is always zero there.
 - **Artificial turf confuses it.** Its bright streaks look like painted lines. The four clips without a map are all from one stadium with such turf. The [build log](BUILD_LOG.md) has the fix that failed.
 - **Crowded spots confuse it.** When people overlap, someone can get the wrong color for a while, and the whole-clip finishing then keeps one team for the whole track, decided by vote. Two similar kits, or a pitch half in deep shadow, make it worse.
 - **Close-ups get no map.** Neither do cameras that move along the touchline.

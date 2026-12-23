@@ -130,7 +130,7 @@ The first website ran the whole method in the browser, on a few seconds of video
 
 So the page was rebuilt around results made beforehand, with the whole clip known. The new step, `replay.py`, does what a frame-by-frame program cannot. It drops tracks shorter than 0.8 seconds, joins a track that ends to one that starts nearby a little later, smooths each position with the frames on both sides, and fills gaps. A player is hidden only while the camera is not looking at where they should be, and fades out once. Each player keeps one team for the whole clip, decided by vote over every frame. On the corner clip this left 30 tracks, none of which blink.
 
-The browser version and its models are gone. The page now plays two clips with their maps, and every reading on it (who has the ball, a player's speed and distance, the back line) comes from those results.
+The browser version and its models are gone. The page now plays a clip with its map, and every reading on it (who has the ball, a player's speed and distance, the back line) comes from those results.
 
 ### Following the ball
 
@@ -145,7 +145,13 @@ The detector finds the ball in a little over half of the labeled frames, and a t
 
 Larger ready-made models barely help. Training one on SoccerNet's ball labels might, but those labels are shared for research and testing, so nothing here is trained on them. I also tried a second look. With the whole clip known, the path says where the ball should be in a frame where it was not found, so the detector looked again at a 320-pixel square there, enlarged to twice the size. On the six development clips the share of frames with the ball within 2 m went from 55.8% to 56.6%, which is within the noise, so I took it out again. One development clip scores zero either way: the detector never sees its ball.
 
-The path itself is fitted over the whole shot. It is made of pieces where the ball rolls along the grass and pieces where it flies under gravity, joined where a player touches it. A ball in the air then has an estimated height, which the page shows with a shadow, and short stretches where nobody sees it are bridged. On the two website clips no stretch came out as a flight, so that part is untested on them. On the 13 unseen labeled clips the ball is within 2 m of the label in 28% of frames, or 40% on the nine with a map.
+The path itself is fitted over the whole shot. It is made of pieces where the ball rolls along the grass and pieces where it flies under gravity, joined where a player touches it. A ball in the air then has an estimated height, which the page shows with a shadow, and short stretches where nobody sees it are bridged. On the website clips no stretch came out as a flight, so that part is untested on them. On the 13 unseen labeled clips the ball is within 2 m of the label in 28% of frames, or 40% on the nine with a map.
+
+### Checking the page by eye
+
+A tester went through the page frame by frame and found faults no number had shown. On the corner clip the light blue team was drawn in black, about ten people beyond the far touchline counted as players, and the rings sat well below the feet, so that clip came off the page. On open play the red shirts were called orange, the first second faded in from nothing, and the "on the ball" ring sat on grass a few steps from anyone.
+
+Each fix went to the rule, not the label. Shirt color was an average over the whole shirt box, and white numbers, arms and grass at the edges pulled red toward orange. It is now the most common strong hue among the shirt pixels, and the team is drawn in that hue. On seven clips this named red, white, blue and yellow kits right. Green and white hoops came out white or grey, because their green is pale and, on one pitch, the same hue as the grass. People whose feet stay more than a meter beyond a line are left out, and someone who stays just outside a touchline is an assistant referee. A player is named on the ball only when the ball was seen in the last 0.4 seconds and they are at least a meter nearer it than anyone else. At 12 seconds, where the tester saw the ring on empty grass, the ball really is lying there after a foul, with a red player beside it.
 
 ### Teams in a very short clip (still open)
 

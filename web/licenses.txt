@@ -5,10 +5,10 @@ https://commons.wikimedia.org/wiki/File:Tizenegyes.ogv, CC BY-SA 4.0
 (https://creativecommons.org/licenses/by-sa/4.0/). Changed: cut to its first 17 seconds, resized, sound removed.
 clips/attack.json is made from it and is under the same license.
 
-clips/corner.mp4 and clips/corner.jpg, and the pictures in steps/: "Samsunspor-Trabzonspor maçı (4.1.25) ikinci gol.webm"
+The pictures in steps/: "Samsunspor-Trabzonspor maçı (4.1.25) ikinci gol.webm"
 by 𐰇𐱅𐰚𐰤, Wikimedia Commons,
 https://commons.wikimedia.org/wiki/File:Samsunspor-Trabzonspor_ma%C3%A7%C4%B1_(4.1.25)_ikinci_gol.webm, CC BY-SA 4.0.
-Changed: cut, resized, sound removed, drawn over. clips/corner.json is made from it and is under the same license.
+Changed: cut, resized, drawn over.
 
 This project has no connection to the teams or clubs shown.
 

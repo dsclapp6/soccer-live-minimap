@@ -20,6 +20,8 @@ BALL_GAP = 1.5          # s: the longest stretch without a sighting that the bal
 BALL_SEG = 4.0          # s: the longest piece of ball path with one motion (rolling, or one flight)
 NEW_PIECE, FLIGHT = 12.0, 18.0      # what starting a new piece, or a flight, costs in the path fit (in squared pixel errors)
 HOLD, LOOSE = 1.5, 2.5  # m: closer than HOLD a player has the ball; further than LOOSE from them it is loose
+CLEAR = 1.0             # m: how much nearer than anyone else the player on the ball must be
+GUESS = 0.4             # s: after this long without a sighting of the ball, nobody is said to have it
 
 
 def in_view(poly, xy, margin=1.0):
@@ -116,16 +118,17 @@ def steady(f, xy, fps):
     return every, out
 
 
-def fade(shown, fps):
-    """Opacity per frame: 1 where shown, ramping over FADE seconds at each start and end, so nothing blinks."""
+def fade(shown, fps, first=False, last=False):
+    """Opacity per frame: 1 where shown, ramping over FADE seconds at each start and end, so nothing blinks. A track
+    that starts with the clip (first) or ends with it (last) is drawn fully there."""
     n, k = len(shown), max(1, round(FADE * fps))
     up = np.zeros(n)
-    run = 0
+    run = k if first else 0
     for i in range(n):                          # frames since the dot appeared
         run = run + 1 if shown[i] else 0
         up[i] = run
     down = np.zeros(n)
-    run = 0
+    run = k if last else 0
     for i in range(n - 1, -1, -1):              # frames until it goes
         run = run + 1 if shown[i] else 0
         down[i] = run
@@ -143,12 +146,17 @@ def finish_people(rows, n, fps, views):
         if len(t['f']) < SHORTEST * fps or t['team'] == UNKNOWN and len(t['f']) < 3 * fps:
             continue
         every, xy = steady(t['f'], t['xy'], fps)
+        if every[0] <= FILL * fps:                  # seen from near the start: there from the first frame
+            xy, every = np.r_[np.repeat(xy[:1], every[0], 0), xy], np.r_[np.arange(every[0]), every]
+        if every[-1] >= n - 1 - FILL * fps:         # and to the last
+            more = np.arange(every[-1] + 1, n)
+            xy, every = np.r_[xy, np.repeat(xy[-1:], len(more), 0)], np.r_[every, more]
         shown = np.ones(len(every), bool)
         for a, g in zip(t['f'][:-1], np.diff(t['f'])):
             for i in range(a + 1, a + g) if g > FILL * fps else ():
                 shown[i - every[0]] = views[i] is not None and in_view(views[i], xy[i - every[0]:i - every[0] + 1], -1.0)[0]
         a = np.zeros(n); x = np.full(n, np.nan); y = np.full(n, np.nan); h = np.full(n, np.nan)
-        a[every] = fade(shown, fps)
+        a[every] = fade(shown, fps, every[0] == 0, every[-1] == n - 1)
         x[every], y[every] = xy.T
         h[every] = np.interp(every, t['f'], t['h'])
         x[a == 0] = y[a == 0] = np.nan
@@ -266,9 +274,10 @@ def ball_path(c, frames, uv, size, fps):
     return out, seen
 
 
-def possession(players, ball, fps):
+def possession(players, ball, seen, fps):
     """Who has the ball in each frame (player id or -1): the nearest player within HOLD metres while the ball is low,
-    kept until the ball is LOOSE metres from them, and only counted after 0.2 s so a ball passing by is not."""
+    kept until the ball is LOOSE metres from them, and only counted after 0.2 s so a ball passing by is not. Nobody
+    has it when another player is nearly as near (CLEAR), or when the ball has not been seen for GUESS seconds."""
     n = len(ball)
     ids = list(players)
     if not ids:
@@ -278,9 +287,12 @@ def possession(players, ball, fps):
     D = np.hypot(X - ball[:, 0], Y - ball[:, 1])
     D[team == REFEREE] = np.inf
     D = np.nan_to_num(D, nan=np.inf)
-    low = -ball[:, 2] < 1.5
-    near = np.where(low & np.isfinite(ball[:, 0]), D.argmin(0), -1)
-    near[np.where(near >= 0, D[np.maximum(near, 0), np.arange(n)], np.inf) > HOLD] = -1
+    since = np.zeros(n)                                 # frames since the ball was last seen
+    for i in range(n):
+        since[i] = 0 if seen[i] else since[i - 1] + 1 if i else np.inf
+    low = (-ball[:, 2] < 1.5) & (since <= GUESS * fps)
+    two = np.sort(D, 0)[:2] if len(ids) > 1 else np.r_[D, np.full((1, n), np.inf)]
+    near = np.where(low & np.isfinite(ball[:, 0]) & (two[0] < HOLD) & (two[1] - two[0] > CLEAR), D.argmin(0), -1)
     owner, out, run, cand = -1, np.full(n, -1), 0, -1
     for i in range(n):
         if owner >= 0 and not (D[owner, i] < LOOSE and low[i]):
@@ -294,3 +306,21 @@ def possession(players, ball, fps):
             run, cand = 0, -1
         out[i] = ids[owner] if owner >= 0 else -1
     return out
+
+
+if __name__ == '__main__':
+    # A quick check of the rules above: python replay.py
+    assert (fade(np.ones(10, bool), 25, True, True) == 1).all() and fade(np.ones(30, bool), 25)[0] < 1
+    n, fps = 50, 25
+    one = dict(team=0, x=np.full(n, 10.0), y=np.full(n, 10.0))
+    two = dict(team=1, x=np.full(n, 13.0), y=np.full(n, 10.0))
+    ball = np.c_[np.full(n, 10.5), np.full(n, 10.0), np.zeros(n)]
+    seen = np.ones(n, bool)
+    assert (possession({1: one, 2: two}, ball, seen, fps)[10:] == 1).all(), 'a clear owner'
+    two['x'][:] = 11.2
+    assert (possession({1: one, 2: two}, ball, seen, fps) == -1).all(), 'two players nearly as near: nobody'
+    two['x'][:] = 13.0
+    seen[20:] = False
+    got = possession({1: one, 2: two}, ball, seen, fps)
+    assert got[19] == 1 and (got[20 + int(GUESS * fps) + 1:] == -1).all(), 'nobody once the ball is a guess'
+    print('replay: fade and possession rules hold')
